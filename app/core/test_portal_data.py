@@ -38,7 +38,7 @@ REAL_EXAMS = {
 
 
 @pytest.mark.parametrize("parser", [pd.flights, pd.classification_dates, pd.joined_on, pd.completed_theory,
-                                    pd.fieldcraft_lessons])
+                                    pd.fieldcraft_lessons, pd.exam_states])
 @pytest.mark.parametrize("raw", [None, "", 3, [], {}, [None, 1, "x"], {"powered": "nope", "results": "x", "completions": "x"},
                                  {"powered": [{"entries": [None, {"date": "not a date"}]}]}])
 def test_unexpected_shapes_never_raise(parser, raw):
@@ -115,6 +115,25 @@ def test_only_passed_exams_count_as_theory_done():
         "acp_32_2": datetime(2026, 9, 30),
         "rocketry": datetime(2025, 1, 10),
     }
+
+
+def test_exam_states_from_a_real_record():
+    # Rocketry is enrolled but already passed (an old pass), so it's left out;
+    # PoF is in progress, which reads as enrolled. Safeguarding isn't ours.
+    assert pd.exam_states(REAL_EXAMS) == {"acp_33_2": "enrolled"}
+
+
+def test_a_failed_exam_needs_a_resit_even_once_re_enrolled():
+    raw = {"enrolments": [{"courseName": "Airmanship", "enrolled": True}],
+           "results": [{"courseName": "Airmanship Exam", "status": 3, "updatedDate": "2026-10-01T00:00:00"}]}
+    assert pd.exam_states(raw) == {"acp_34_2": "failed"}
+
+
+def test_a_pass_after_a_fail_clears_it_and_unenrolled_rows_are_ignored():
+    raw = {"enrolments": [{"courseName": "Rocketry", "enrolled": False}],
+           "results": [{"courseName": "Airmanship Exam", "status": 3},
+                       {"courseName": "Airmanship Exam", "status": 2}]}
+    assert pd.exam_states(raw) == {}
 
 
 # Trimmed from a real prod sync: Blue lessons recorded by the Bader migration.

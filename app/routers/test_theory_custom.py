@@ -70,7 +70,7 @@ def test_sections_list_the_built_in_ones_then_staffs(api):
     assert by["Badges"]["can_add"] and by["Fieldcraft"]["can_add"]
     # The classification syllabus is read from source by the planner and stats.
     assert not by["Leading"]["can_add"] and not by["Senior/Master"]["can_add"]
-    assert by["Badges"]["subjects"] == 4 and by["Fieldcraft"]["subjects"] == 0
+    assert by["Badges"]["subjects"] == 5 and by["Fieldcraft"]["subjects"] == 0
     assert by["Badges"]["built_in"] and not by["Fieldcraft"]["built_in"]
 
 
@@ -254,7 +254,7 @@ def test_staff_can_record_a_new_subject_and_it_shows_in_progress(api, roster):
                    headers=STAFF)
     assert res.status_code == 200
     [cara] = api.get("/cadets/theory/progress", headers=STAFF).json()
-    assert cara["subjects"][sub["key"]] == {"lessons": [1], "taught": False, "passed": False}
+    assert cara["subjects"][sub["key"]] == {"lessons": [1], "taught": False, "passed": False, "exam": None}
     keys = [lesson["key"] for lesson in api.get("/cadets/theory/lessons", headers=STAFF).json()]
     assert sub["key"] in keys
 

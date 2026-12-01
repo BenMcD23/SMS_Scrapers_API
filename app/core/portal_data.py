@@ -146,6 +146,35 @@ def completed_theory(raw_exams) -> dict[str, datetime]:
     return out
 
 
+# ponytail: status 3 as a fail is a guess; only 1 (in progress) and 2 (pass) have
+# been seen in real syncs. Correct it once a real failed result turns up.
+_FAILED = 3
+
+
+def exam_states(raw_exams) -> dict[str, str]:
+    """{lesson_key: "failed" | "enrolled"} for exams not yet passed, for the
+    Training board's exam box. A fail needs a resit, so it outranks an
+    enrolment; an in-progress result counts as enrolled. Passes are left to
+    completed_theory, which already makes them theory progress."""
+    raw = raw_exams if isinstance(raw_exams, dict) else {}
+    passed, out = set(), {}
+    for r in _rows(raw.get("results")):
+        key = exam_lesson_key(_text(r, "courseName") or "")
+        if key not in THEORY_LESSON_BY_KEY:
+            continue
+        if r.get("status") == 2:
+            passed.add(key)
+        elif r.get("status") == _FAILED:
+            out[key] = "failed"
+        elif r.get("status") == 1:
+            out.setdefault(key, "enrolled")
+    for e in _rows(raw.get("enrolments")):
+        key = exam_lesson_key(_text(e, "courseName") or "")
+        if key in THEORY_LESSON_BY_KEY and e.get("enrolled") is True:
+            out.setdefault(key, "enrolled")
+    return {k: v for k, v in out.items() if k not in passed}
+
+
 # ── Fieldcraft lessons ────────────────────────────────────────────────────────
 # The portal records each fieldcraft lesson a cadet has done, where Bader only
 # has the finished badge. Lessons are identified by the portal's lessonId.

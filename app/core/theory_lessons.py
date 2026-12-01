@@ -57,6 +57,8 @@ THEORY_LESSONS: tuple[TheoryLesson, ...] = (
     TheoryLesson("blue_leadership",         "Blue Leadership",         BADGES, ("badge", "leadership")),
     TheoryLesson("blue_first_aid",          "Blue First Aid",          BADGES, ("badge", "first_aid")),
     TheoryLesson("moi_presentation_skills", "MOI Presentation Skills", BADGES, ("badge", "presentation_skills")),
+    # Blue Space is taught over four lessons.
+    TheoryLesson("blue_space",              "Blue Space",              BADGES, ("badge", "space"), 4),
 
     # Classification exams, named as the Volunteer Portal names its subjects so
     # the sync can tick them (core/portal_data.EXAM_LESSON_KEYWORDS). The acp_*

@@ -421,8 +421,15 @@ def seed_fieldcraft(db, cadets, rng, now: datetime) -> None:
 
 
 def seed_portal(db, cadets, rng, now: datetime) -> None:
-    from core.theory_lessons import CLASSIFICATION_ORDER, LEADING, SENIOR_MASTER, THEORY_LESSONS
-    from database.models import CadetFlight, CadetQualification, CadetTheoryLesson, CadetTheoryProgress
+    from core.portal_data import EXAM_LESSON_KEYWORDS
+    from core.theory_lessons import BADGES, CLASSIFICATION_ORDER, LEADING, SENIOR_MASTER, THEORY_LESSONS
+    from database.models import (
+        CadetFlight,
+        CadetPortalData,
+        CadetQualification,
+        CadetTheoryLesson,
+        CadetTheoryProgress,
+    )
 
     today = now.date()
     seed_fieldcraft(db, cadets, rng, now)
@@ -435,6 +442,17 @@ def seed_portal(db, cadets, rng, now: datetime) -> None:
             when = min(when + timedelta(days=rng.randint(60, 300)), today)
             dates[name] = when.isoformat()
         c.classification_dates = dates or None
+        # Badge theory for anyone, so Theory progress has lessons on it: a
+        # third of cadets part-way or done with each, Blue Space's four too.
+        for lesson in THEORY_LESSONS:
+            if lesson.category == BADGES and rng.random() < 0.33:
+                had = rng.randint(1, lesson.parts)
+                for part in range(1, had + 1):
+                    db.add(CadetTheoryLesson(cadet_id=c.cin, lesson_key=lesson.key, part=part,
+                                             attended_at=now - timedelta(days=7 * part), recorded_by="QR check-in"))
+                if had == lesson.parts:  # every lesson in is taught, as recording keeps it
+                    db.add(CadetTheoryProgress(cadet_id=c.cin, lesson_key=lesson.key,
+                                               completed_at=now - timedelta(days=7), recorded_by="QR check-in"))
         if not reached:
             continue
 
@@ -482,6 +500,15 @@ def seed_portal(db, cadets, rng, now: datetime) -> None:
                 if taught_next:
                     db.add(CadetTheoryProgress(cadet_id=c.cin, lesson_key=lesson.key,
                                                completed_at=now - timedelta(days=7), recorded_by=by))
+                    # The Training board's exam box: a third enrolled on the
+                    # portal, a third failed and due a resit, the rest not yet.
+                    exam = rng.choice(["enrolled", "failed", None])
+                    if exam:
+                        course = {k: p for p, k in reversed(EXAM_LESSON_KEYWORDS)}[lesson.key].title()
+                        db.add(CadetPortalData(cadet_id=c.cin, dataset="exams", synced_at=now - timedelta(days=2),
+                                               data={"enrolments": [{"courseName": course, "enrolled": True}],
+                                                     "results": [{"courseName": f"{course} Exam", "status": 3}]
+                                                     if exam == "failed" else []}))
                 taught_next = partway = False
 
 
