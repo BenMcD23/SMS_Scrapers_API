@@ -3,7 +3,7 @@
 Staff's record of discipline matters about cadets: what happened and the action taken.
 
 Revision ID: d1s2c3p4l5n6
-Revises: c0n1t2a3c4t5
+Revises: s1n2a3p4j5d6
 Create Date: 2026-12-01 00:00:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'd1s2c3p4l5n6'
-down_revision: Union[str, Sequence[str], None] = 'c0n1t2a3c4t5'
+down_revision: Union[str, Sequence[str], None] = 's1n2a3p4j5d6'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
