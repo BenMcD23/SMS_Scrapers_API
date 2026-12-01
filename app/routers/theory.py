@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session, selectinload
 
 from core import classification_plan as plan
+from core import portal_data
 from core.db import get_current_cadet, get_db
 from core.qualifications import qual_names_with_flights
 from core.security import require_staff
@@ -31,6 +32,7 @@ from core.theory_progress import (
 )
 from database.models import (
     Cadet,
+    CadetPortalData,
     CadetTheoryLesson,
     CadetTheoryProgress,
     TheoryLessonCode,
@@ -59,6 +61,8 @@ def theory_progress(db: Session = Depends(get_db), idinfo: dict = Depends(requir
     """Every cadet with, for each subject they've made a start on, the lessons
     they've had, whether the subject is taught, and whether they've passed it
     (the exam on the portal, a classification that includes it, or the badge).
+    ``exam`` is the portal's word on an exam not yet passed: "enrolled",
+    "failed" (a resit is due) or null.
 
     Subjects with nothing to show are left out to keep the roster small; the
     page fills them in as not started."""
@@ -71,6 +75,11 @@ def theory_progress(db: Session = Depends(get_db), idinfo: dict = Depends(requir
     taught, portal_passed = taught_and_passed(db)
     had = lessons_had(db)
     lessons = catalogue(db).lessons
+    # Assigned and failed exams, from the Volunteer Portal sync's raw copy.
+    exams = {
+        cin: portal_data.exam_states(data)
+        for cin, data in db.query(CadetPortalData.cadet_id, CadetPortalData.data).filter_by(dataset="exams")
+    }
 
     rows = []
     for c in cadets:
@@ -84,8 +93,9 @@ def theory_progress(db: Session = Depends(get_db), idinfo: dict = Depends(requir
             else:
                 done = lesson_qual_held(lesson, qual_names, c.classification)
             is_taught = lesson.key in taught[c.cin]
-            if parts_had or is_taught or done:
-                subjects[lesson.key] = {"lessons": parts_had, "taught": is_taught, "passed": done}
+            exam = None if done else exams.get(c.cin, {}).get(lesson.key)
+            if parts_had or is_taught or done or exam:
+                subjects[lesson.key] = {"lessons": parts_had, "taught": is_taught, "passed": done, "exam": exam}
         rows.append({
             "cin": c.cin,
             "first_name": c.first_name,

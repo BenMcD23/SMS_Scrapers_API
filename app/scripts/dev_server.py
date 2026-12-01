@@ -421,8 +421,15 @@ def seed_fieldcraft(db, cadets, rng, now: datetime) -> None:
 
 
 def seed_portal(db, cadets, rng, now: datetime) -> None:
+    from core.portal_data import EXAM_LESSON_KEYWORDS
     from core.theory_lessons import CLASSIFICATION_ORDER, LEADING, SENIOR_MASTER, THEORY_LESSONS
-    from database.models import CadetFlight, CadetQualification, CadetTheoryLesson, CadetTheoryProgress
+    from database.models import (
+        CadetFlight,
+        CadetPortalData,
+        CadetQualification,
+        CadetTheoryLesson,
+        CadetTheoryProgress,
+    )
 
     today = now.date()
     seed_fieldcraft(db, cadets, rng, now)
@@ -482,6 +489,15 @@ def seed_portal(db, cadets, rng, now: datetime) -> None:
                 if taught_next:
                     db.add(CadetTheoryProgress(cadet_id=c.cin, lesson_key=lesson.key,
                                                completed_at=now - timedelta(days=7), recorded_by=by))
+                    # The Training board's exam box: a third enrolled on the
+                    # portal, a third failed and due a resit, the rest not yet.
+                    exam = rng.choice(["enrolled", "failed", None])
+                    if exam:
+                        course = {k: p for p, k in reversed(EXAM_LESSON_KEYWORDS)}[lesson.key].title()
+                        db.add(CadetPortalData(cadet_id=c.cin, dataset="exams", synced_at=now - timedelta(days=2),
+                                               data={"enrolments": [{"courseName": course, "enrolled": True}],
+                                                     "results": [{"courseName": f"{course} Exam", "status": 3}]
+                                                     if exam == "failed" else []}))
                 taught_next = partway = False
 
 

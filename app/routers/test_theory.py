@@ -162,13 +162,37 @@ def test_progress_shows_lessons_taught_and_passed_per_subject(api, roster, db):
     assert [r["cin"] for r in api.get("/cadets/theory/progress", headers=STAFF).json()] == [3, 2, 1]
 
     cara = rows[1]["subjects"]
-    assert cara[NAV] == {"lessons": [1, 2], "taught": False, "passed": False}
-    assert cara[POF] == {"lessons": [1, 2, 3], "taught": True, "passed": True}
+    assert cara[NAV] == {"lessons": [1, 2], "taught": False, "passed": False, "exam": None}
+    assert cara[POF] == {"lessons": [1, 2, 3], "taught": True, "passed": True, "exam": None}
     assert "acp_34_2" not in cara  # nothing to show is left out
 
     # A Leading Cadet has passed every Leading subject, lessons or not.
-    assert rows[2]["subjects"][NAV] == {"lessons": [], "taught": False, "passed": True}
-    assert rows[3]["subjects"] == {"blue_radio": {"lessons": [], "taught": False, "passed": True}}
+    assert rows[2]["subjects"][NAV] == {"lessons": [], "taught": False, "passed": True, "exam": None}
+    assert rows[3]["subjects"] == {"blue_radio": {"lessons": [], "taught": False, "passed": True, "exam": None}}
+
+
+def test_progress_shows_exams_the_portal_has_assigned_or_failed(api, roster, db):
+    db.add(CadetPortalData(cadet_id=1, dataset="exams", synced_at=datetime(2026, 9, 2), data={
+        "enrolments": [{"courseName": "Airmanship", "enrolled": True}],
+        "results": [{"courseName": "Principles of Flight Exam", "status": 3}],
+    }))
+    # Bob's a Leading Cadet: an old enrolment on a subject his classification covers says nothing.
+    db.add(CadetPortalData(cadet_id=2, dataset="exams", synced_at=datetime(2026, 9, 2), data={
+        "enrolments": [{"courseName": "Principles of Flight", "enrolled": True}],
+    }))
+    db.commit()
+
+    rows = {r["cin"]: r["subjects"] for r in api.get("/cadets/theory/progress", headers=STAFF).json()}
+    # An exam alone, with no lessons recorded here, still shows.
+    assert rows[1]["acp_34_2"] == {"lessons": [], "taught": False, "passed": False, "exam": "enrolled"}
+    assert rows[1][POF]["exam"] == "failed"
+    assert rows[2][POF] == {"lessons": [], "taught": False, "passed": True, "exam": None}
+
+
+def test_a_junk_exams_record_shows_no_exams(api, roster, db):
+    db.add(CadetPortalData(cadet_id=1, dataset="exams", synced_at=datetime(2026, 9, 2), data=["nope"]))
+    db.commit()
+    assert api.get("/cadets/theory/progress", headers=STAFF).json()[2]["subjects"] == {}
 
 
 def test_progress_with_no_cadets_is_empty(api):

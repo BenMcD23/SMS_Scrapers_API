@@ -254,7 +254,7 @@ def test_staff_can_record_a_new_subject_and_it_shows_in_progress(api, roster):
                    headers=STAFF)
     assert res.status_code == 200
     [cara] = api.get("/cadets/theory/progress", headers=STAFF).json()
-    assert cara["subjects"][sub["key"]] == {"lessons": [1], "taught": False, "passed": False}
+    assert cara["subjects"][sub["key"]] == {"lessons": [1], "taught": False, "passed": False, "exam": None}
     keys = [lesson["key"] for lesson in api.get("/cadets/theory/lessons", headers=STAFF).json()]
     assert sub["key"] in keys
 
