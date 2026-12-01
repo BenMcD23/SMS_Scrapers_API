@@ -93,3 +93,61 @@ def test_inspection_pdf_with_no_flights():
 def test_decode_rejects_non_base64():
     # Non-base64 decodes to nothing, which callers treat as "no file sent".
     assert not decode_pdf_data_url("data:application/pdf;base64,%%%")
+
+
+# ── merge_pdfs: lesson plans with typed-in form fields ──────────────────────
+
+def _form_pdf(value: str) -> bytes:
+    import io
+
+    from reportlab.pdfgen import canvas
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf)
+    c.acroForm.textfield(name="entry", value=value, x=50, y=600, width=200, height=20, borderStyle="solid")
+    c.acroForm.checkbox(name="tick", x=50, y=500, checked=True)
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def _painted_entries(pdf: bytes) -> list[list[bytes]]:
+    """Per page: the appearance streams painted into it (the visible entries)."""
+    import io
+
+    from pypdf import PdfReader
+
+    out = []
+    for page in PdfReader(io.BytesIO(pdf)).pages:
+        xobjs = page["/Resources"].get("/XObject", {})
+        out.append([xobjs[k].get_object().get_data() for k in xobjs if k.startswith("/FlatW")])
+    return out
+
+
+def test_merge_keeps_filled_form_fields_visible_and_separate():
+    """add_page() orphaned the widgets so a fillable lesson plan came out blank;
+    two plans with the same field name must also each keep their own entry."""
+    import io
+
+    from pypdf import PdfReader
+
+    from assessment_builders.pdf_utils import merge_pdfs
+
+    merged = merge_pdfs([_form_pdf("ONE"), _form_pdf("TWO")])
+    pages = PdfReader(io.BytesIO(merged)).pages
+    assert len(pages) == 2
+    assert all(not page.get("/Annots") for page in pages)  # no live widgets left to collide
+    painted = _painted_entries(merged)
+    assert all(len(p) == 2 for p in painted)  # the text box and the tick
+    assert any(b"ONE" in d for d in painted[0]) and any(b"TWO" in d for d in painted[1])
+    assert not any(b"TWO" in d for d in painted[0])
+
+
+def test_merge_still_skips_unreadable_blob_between_good_ones():
+    import io
+
+    from pypdf import PdfReader
+
+    from assessment_builders.pdf_utils import merge_pdfs
+
+    merged = merge_pdfs([_form_pdf("A"), b"not a pdf", None, _form_pdf("B")])
+    assert len(PdfReader(io.BytesIO(merged)).pages) == 2

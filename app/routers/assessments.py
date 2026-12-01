@@ -607,8 +607,10 @@ def get_assessment_pdf(
     if not sheet.pdf_data:
         raise HTTPException(status_code=404, detail="No PDF stored for this assessment.")
 
+    # An MOI's uploaded lesson plan goes after its sheet, as in the combined record.
+    pdf = merge_pdfs([sheet.pdf_data, sheet.lesson_plan_pdf]) if sheet.lesson_plan_pdf else sheet.pdf_data
     return StreamingResponse(
-        io.BytesIO(sheet.pdf_data),
+        io.BytesIO(pdf),
         media_type=sheet.pdf_mime_type or "application/pdf",
         headers={
             "Content-Disposition": f'inline; filename="assessment_{assessment_id}.pdf"',
