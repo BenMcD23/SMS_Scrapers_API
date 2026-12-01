@@ -3,6 +3,7 @@
 from collections import defaultdict
 from datetime import date as date_type
 from datetime import datetime, timedelta
+from statistics import median
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -512,7 +513,7 @@ def get_classification_funnel(
             "name": name,
             "reached": reached[i],
             "pct_of_previous": None if i == 0 or not reached[i - 1] else round(100 * reached[i] / reached[i - 1]),
-            "median_days_from_previous": sorted(times)[len(times) // 2] if times else None,
+            "median_days_from_previous": round(median(times)) if times else None,
             "timed_cadets": len(times),
         })
     return {"total": len(cadets), "steps": steps}
