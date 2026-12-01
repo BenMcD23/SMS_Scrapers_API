@@ -1412,6 +1412,9 @@ class CadetSnapshot(Base):
     rank           = Column(Text, nullable=True)
     classification = Column(Text, nullable=True)
     junior         = Column(Boolean, nullable=False)
+    # Portal join date, kept here because leavers are deleted from Cadets and
+    # intake retention still needs to know when they joined.
+    joined_on      = Column(Date, nullable=True)
     # Dashboard badge key -> held level label ("Bronze"); badges not held are absent.
     badges         = Column(JSON, nullable=False)
 
