@@ -1279,6 +1279,33 @@ class NcoStaffNote(Base):
     appraisal = relationship("NcoAppraisal")
 
 
+# ─── Discipline Log ──────────────────────────────────────────────────────────
+
+class DisciplineEntry(Base):
+    """One discipline matter about a cadet: what happened and what was done.
+
+    Staff-only (the adult SNCOs keep it): cadet NCOs and SNCOs never see it.
+    `cadet_id` is nulled rather than cascaded when the cadet leaves (the
+    scraper hard-deletes them) and `cadet_name` is snapshotted, so the record
+    outlives the roster row, as with NCO staff notes."""
+    __tablename__ = "Discipline_Log"
+
+    id         = Column(Integer, primary_key=True, autoincrement=True)
+    cadet_id   = Column(BigInteger, ForeignKey("Cadets.cin", ondelete="SET NULL"), nullable=True, index=True)
+    cadet_name = Column(Text, nullable=False, default="", server_default="")
+    author_id  = Column(Integer, ForeignKey("Users.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    incident_date = Column(DateTime, nullable=False)  # the day it happened
+    description   = Column(Text,     nullable=False)
+    action_taken  = Column(Text,     nullable=True)   # blank until something is done
+
+    created_at = Column(DateTime, nullable=False)
+    updated_at = Column(DateTime, nullable=True)  # set on an edit only
+
+    author = relationship("User")
+    cadet  = relationship("Cadet")
+
+
 # ─── Scraper Runs ─────────────────────────────────────────────────────────────
 
 class ScraperRun(Base):

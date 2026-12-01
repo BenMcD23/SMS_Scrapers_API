@@ -1435,6 +1435,47 @@ def seed_nco_notes(client, headers: dict, db, now: datetime | None = None) -> No
     db.commit()
 
 
+def seed_discipline(client, headers: dict, db, now: datetime | None = None) -> None:
+    """A few discipline matters, so /discipline shows one with the action
+    still blank, one dealt with and since edited, a cadet with more than one,
+    and an entry by another member of staff (read-only to the dev login).
+    Written through the real endpoint; only the other author is set directly,
+    as the preview has one login."""
+    from database.models import Cadet, DisciplineEntry, User
+
+    now = now or datetime.now()
+    cadets = db.query(Cadet).filter(Cadet.rank == "Cadet").order_by(Cadet.cin).limit(3).all()
+    if len(cadets) < 3:
+        return
+
+    def day(days_ago: int) -> str:
+        return (now - timedelta(days=days_ago)).strftime("%Y-%m-%d")
+
+    def log(cin, description, days_ago, action=None):
+        res = client.post("/discipline", headers=headers, json={
+            "cadet_cin": cin, "description": description, "incident_date": day(days_ago),
+            "action_taken": action})
+        res.raise_for_status()
+        return res.json()["id"]
+
+    log(cadets[0].cin, "Phone out twice during the classification lesson after being asked to put it away.",
+        42, "Spoken to after parade; phone handed in at the start of lessons for a month.")
+    edited = log(cadets[0].cin, "Late back from the NAAFI break and missed the start of drill.", 14)
+    client.put(f"/discipline/{edited}", headers=headers, json={
+        "description": "Late back from the NAAFI break and missed the start of drill.",
+        "action_taken": "Reminded of timings; parents told at pick-up.",
+    }).raise_for_status()
+    log(cadets[1].cin, "Unkind comments to a new cadet in the crew room.", 7)
+    by_other = log(cadets[2].cin, "Left the parade square without permission during inspection.", 21,
+                   "Apologised to the flight sergeant; no further action.")
+
+    other = db.query(User).filter(User.google_id == "dev-staff-hughes").first()
+    if other:
+        db.query(DisciplineEntry).filter(DisciplineEntry.id == by_other).update(
+            {DisciplineEntry.author_id: other.id})
+        db.commit()
+
+
 def seed_training(client, headers: dict, db, now: datetime | None = None) -> None:
     """Training nights: programme activities linked to lessons (accepted
     suggestions, staff's own links, one marked not a lesson and some still
@@ -1741,6 +1782,7 @@ def main() -> None:
             seed_check_ins(client, headers, db)
         with SessionLocal() as db:
             seed_nco_notes(client, headers, db)
+            seed_discipline(client, headers, db)
             seed_training(client, headers, db)
         with SessionLocal() as db:
             seed_drill(client, headers, db)
