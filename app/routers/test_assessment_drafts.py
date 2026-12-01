@@ -185,3 +185,70 @@ def test_clearing_with_nothing_saved_is_fine(api):
     res = api.delete(_path("space"), headers=api.as_("nco"))
     assert res.status_code == 200
     assert res.json() == {"deleted": False}
+
+
+# ── stress: a whole night's marking, saved cadet by cadet ─────────────────────
+# The night every inspection score was lost to a refresh is why drafts exist.
+# These check the database itself ends up holding the sheet exactly.
+
+def _night(n):
+    """An inspection sheet with n cadets, each with a few comments, names and
+    comments not all ASCII."""
+    marks = {
+        str(1000 + i): {
+            "score": str(i % 11),
+            "absent": i % 17 == 0,
+            "comments": [
+                {"id": f"c{i}-{j}", "region": region, "type": kind, "text": f"Ünal’s {region.lower()} — {j}"}
+                for j, (region, kind) in enumerate([("Shoes", "fault"), ("Beret", "positive"), ("Tie", "fault")])
+            ],
+        }
+        for i in range(n)
+    }
+    return {**INSPECTION, "marks": marks, "order": [1000 + i for i in reversed(range(n))]}
+
+
+def _stored(db, kind="inspection"):
+    # Read the row back from the database, not from the session's cache.
+    db.expire_all()
+    return db.query(AssessmentDraft).filter_by(kind=kind).one()
+
+
+def test_a_full_nights_sheet_is_stored_in_the_database_exactly(api, db):
+    sheet = _night(150)
+    assert _put(api, "inspection", api.as_("snco"), sheet).status_code == 200
+
+    row = _stored(db)
+    assert row.data == sheet
+    assert row.saved_at == SAVED_AT
+    assert api.get(_path("inspection"), headers=api.as_("snco")).json()["data"] == sheet
+
+
+def test_saving_after_every_cadet_ends_with_every_cadet(api, db):
+    headers = api.as_("snco")
+    for n in range(1, 121):
+        saved_at = f"2026-03-04T19:{n // 60:02d}:{n % 60:02d}.000Z"
+        assert _put(api, "inspection", headers, _night(n), saved_at=saved_at).status_code == 200
+
+    row = _stored(db)
+    assert row.data == _night(120)
+    assert len(row.data["marks"]) == 120
+    assert db.query(AssessmentDraft).count() == 1
+
+
+def test_the_same_save_sent_twice_is_harmless(api, db):
+    # A save whose answer was lost to bad signal is sent again by the page.
+    headers = api.as_("snco")
+    sheet = _night(5)
+    for _ in range(2):
+        assert _put(api, "inspection", headers, sheet).status_code == 200
+    assert db.query(AssessmentDraft).count() == 1
+    assert _stored(db).data == sheet
+
+
+def test_a_drawn_signature_sized_sheet_is_stored_whole(api, db):
+    # Space and MOI carry the cadet's signature as a data URL: the biggest
+    # drafts, and the ones a size cap or a truncating column would hurt.
+    sheet = {**RADIO, "cadetSignature": "data:image/png;base64," + "A" * 400_000}
+    assert _put(api, "space", api.as_("nco"), sheet).status_code == 200
+    assert _stored(db, "space").data == sheet
