@@ -4,7 +4,7 @@ the assessor left off. Each person has one draft per kind of sheet; nobody else
 reads it, and it counts for nothing until the sheet itself is submitted."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
@@ -63,6 +63,19 @@ class DraftBody(BaseModel):
     # The page's clock when it saved, so it can tell which of its own copy and
     # this one is newer.
     saved_at: str | None = None
+    # The saved_at of the server copy this sheet was built on (null: it
+    # started with nothing saved). Left out by pages from before it existed,
+    # which save over whatever is there.
+    base_saved_at: str | None = None
+
+
+def _when(stamp: str | None) -> datetime | None:
+    """A page's ISO time as an aware datetime (no zone: UTC), None if unreadable."""
+    try:
+        when = datetime.fromisoformat(stamp.replace("Z", "+00:00")) if stamp else None
+    except ValueError:
+        return None
+    return when.replace(tzinfo=timezone.utc) if when and when.tzinfo is None else when
 
 
 @router.get("/assessment-drafts/{kind}")
@@ -83,6 +96,14 @@ def save_draft(kind: str, body: DraftBody, db: Session = Depends(get_db),
         raise HTTPException(status_code=413, detail="Draft too large to save")
     owner = _owner(idinfo)
     draft = _find(db, owner, kind)
+    stored_at = draft.saved_at if draft else None
+    if "base_saved_at" in body.model_fields_set and body.base_saved_at != stored_at:
+        # Built on a copy that has since changed (another phone, an old tab):
+        # saving it would throw that work away. The page merges and resends.
+        raise HTTPException(status_code=409, detail={
+            "message": "This sheet was changed on another device",
+            "draft": _out(draft) if draft else None,
+        })
     if draft:
         draft.data = body.data  # reassign so SQLAlchemy sees the JSON change
         draft.saved_at = body.saved_at
@@ -96,12 +117,21 @@ def save_draft(kind: str, body: DraftBody, db: Session = Depends(get_db),
 
 
 @router.delete("/assessment-drafts/{kind}")
-def delete_draft(kind: str, db: Session = Depends(get_db), idinfo: dict = Depends(_access)):
-    """Throw away the caller's sheet in progress (cleared, or submitted)."""
-    deleted = (
-        db.query(AssessmentDraft)
-        .filter(AssessmentDraft.owner == _owner(idinfo), AssessmentDraft.kind == kind)
-        .delete()
-    )
+def delete_draft(kind: str, through: str | None = None, db: Session = Depends(get_db),
+                 idinfo: dict = Depends(_access)):
+    """Throw away the caller's sheet in progress (cleared, or submitted).
+
+    `through` (an ISO time) only throws it away if it was saved no later than
+    that: a sheet sent from the phone's offline queue clears the draft it came
+    from, but not a newer sheet started since."""
+    draft = _find(db, _owner(idinfo), kind)
+    if draft and through is not None:
+        limit, saved = _when(through), _when(draft.saved_at)
+        if limit is None:
+            raise HTTPException(status_code=400, detail="through must be an ISO time")
+        if saved is not None and saved > limit:
+            return {"deleted": False}
+    if draft:
+        db.delete(draft)
     db.commit()
-    return {"deleted": bool(deleted)}
+    return {"deleted": bool(draft)}

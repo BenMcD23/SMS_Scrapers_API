@@ -252,3 +252,98 @@ def test_a_drawn_signature_sized_sheet_is_stored_whole(api, db):
     sheet = {**RADIO, "cadetSignature": "data:image/png;base64," + "A" * 400_000}
     assert _put(api, "space", api.as_("nco"), sheet).status_code == 200
     assert _stored(db, "space").data == sheet
+
+
+# ── a save built on a copy that has since changed ─────────────────────────────
+# An old tab, or a second phone, mustn't save over newer work: the page sends
+# the saved_at of the copy it built on, and a mismatch is a 409 with the
+# server's copy so the page can merge.
+
+LATER = "2026-03-04T19:55:00.000Z"
+
+
+def _put_on(api, headers, data, saved_at, base):
+    return api.put(_path("inspection"), headers=headers,
+                   json={"data": data, "saved_at": saved_at, "base_saved_at": base})
+
+
+def test_a_save_built_on_the_current_copy_goes_through(api, db):
+    headers = api.as_("snco")
+    assert _put_on(api, headers, _night(1), SAVED_AT, None).status_code == 200
+    assert _put_on(api, headers, _night(2), LATER, SAVED_AT).status_code == 200
+    assert _stored(db).data == _night(2)
+
+
+def test_a_save_built_on_an_older_copy_is_409_and_keeps_the_newer_one(api, db):
+    headers = api.as_("snco")
+    _put_on(api, headers, _night(3), LATER, None)
+
+    res = _put_on(api, headers, _night(1), "2026-03-04T20:00:00.000Z", SAVED_AT)
+
+    assert res.status_code == 409
+    assert res.json()["detail"]["draft"]["data"] == _night(3)
+    assert res.json()["detail"]["draft"]["saved_at"] == LATER
+    assert _stored(db).data == _night(3)
+
+
+def test_a_save_that_expected_nothing_saved_is_409_when_something_is(api, db):
+    headers = api.as_("snco")
+    _put_on(api, headers, _night(3), LATER, None)
+    res = _put_on(api, headers, _night(1), "2026-03-04T20:00:00.000Z", None)
+    assert res.status_code == 409
+    assert _stored(db).data == _night(3)
+
+
+def test_a_save_that_expected_a_copy_since_cleared_is_409_with_no_draft(api, db):
+    headers = api.as_("snco")
+    res = _put_on(api, headers, _night(1), LATER, SAVED_AT)
+    assert res.status_code == 409
+    assert res.json()["detail"]["draft"] is None
+    assert db.query(AssessmentDraft).count() == 0
+
+
+def test_a_page_from_before_base_saved_at_still_saves_over_whatever_is_there(api, db):
+    headers = api.as_("snco")
+    _put_on(api, headers, _night(3), LATER, None)
+    assert _put(api, "inspection", headers, _night(1)).status_code == 200
+    assert _stored(db).data == _night(1)
+
+
+def test_one_persons_copy_never_conflicts_with_anothers(api):
+    _put_on(api, api.as_("staff"), _night(3), LATER, None)
+    assert _put_on(api, api.as_("snco"), _night(1), SAVED_AT, None).status_code == 200
+
+
+# ── clearing only up to a time, for a sheet sent from the offline queue ───────
+
+@pytest.mark.parametrize("through,deleted", [
+    (SAVED_AT, True),                       # the queued sheet itself
+    ("2026-03-04T19:50:00.000Z", True),     # an older autosave of it
+    ("2026-03-04T19:40:00.000Z", False),    # a newer sheet started since
+    ("2026-03-04T19:42:00", True),          # no zone: read as UTC
+])
+def test_clearing_through_a_time_leaves_a_newer_sheet(api, db, through, deleted):
+    headers = api.as_("staff")
+    _put(api, "radio", headers)
+    res = api.delete(_path("radio"), params={"through": through}, headers=headers)
+    assert res.status_code == 200
+    assert res.json() == {"deleted": deleted}
+    assert db.query(AssessmentDraft).count() == (0 if deleted else 1)
+
+
+def test_clearing_through_a_time_also_clears_a_draft_with_no_time(api, db):
+    headers = api.as_("staff")
+    api.put(_path("radio"), json={"data": RADIO}, headers=headers)
+    assert api.delete(_path("radio"), params={"through": SAVED_AT}, headers=headers).json() == {"deleted": True}
+
+
+def test_clearing_through_nonsense_is_400_and_keeps_the_draft(api, db):
+    headers = api.as_("staff")
+    _put(api, "radio", headers)
+    assert api.delete(_path("radio"), params={"through": "soon"}, headers=headers).status_code == 400
+    assert db.query(AssessmentDraft).count() == 1
+
+
+def test_clearing_through_a_time_with_nothing_saved_is_fine(api):
+    res = api.delete(_path("radio"), params={"through": SAVED_AT}, headers=api.as_("staff"))
+    assert res.json() == {"deleted": False}
