@@ -1,10 +1,18 @@
 """Assessment drafts: each sheet saved on the server while it's being filled
 in, so a reload or another phone doesn't lose the work."""
 
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
 import routers.assessment_drafts as drafts
-from database.models import AssessmentDraft, InspectionSheet
+from database.models import AssessmentDraft, Base, InspectionSheet
 
 INSPECTION = {
     "date": "2026-03-04",
@@ -347,3 +355,63 @@ def test_clearing_through_nonsense_is_400_and_keeps_the_draft(api, db):
 def test_clearing_through_a_time_with_nothing_saved_is_fine(api):
     res = api.delete(_path("radio"), params={"through": SAVED_AT}, headers=api.as_("staff"))
     assert res.json() == {"deleted": False}
+
+
+# ── saves arriving at the same instant (real Postgres only) ───────────────────
+# SQLite ignores FOR UPDATE, so this needs TEST_POSTGRES_URL, e.g.
+#   TEST_POSTGRES_URL=postgresql://app:<password>@localhost:5433/app pytest -k same_instant
+
+PG_URL = os.environ.get("TEST_POSTGRES_URL")
+
+
+@pytest.mark.skipif(not PG_URL, reason="needs TEST_POSTGRES_URL (a real Postgres)")
+def test_saves_at_the_same_instant_on_the_same_copy_let_exactly_one_through(monkeypatch):
+    # Ten phones that all loaded the same copy save at once. Without the row
+    # lock several pass the base_saved_at check and all but the last are
+    # silently overwritten; with it, one wins and the rest are told to merge.
+    schema = "draft_race_test"
+    admin = create_engine(PG_URL)
+    with admin.begin() as conn:
+        conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}"))
+    engine = create_engine(PG_URL, connect_args={"options": f"-csearch_path={schema}"}, pool_size=12)
+    try:
+        Base.metadata.create_all(engine)
+        idinfo = {"email": "snco@317atc.co.uk"}
+        with Session(engine) as db:
+            drafts.save_draft("inspection", drafts.DraftBody(data=_night(1), saved_at=SAVED_AT), db, idinfo)
+
+        gate = threading.Barrier(10)
+        # Each save pauses after reading the row, as a slow request would, so
+        # the saves really do overlap between the check and the write.
+        find = drafts._find
+
+        def slow_find(*args, **kwargs):
+            found = find(*args, **kwargs)
+            time.sleep(0.2)
+            return found
+
+        monkeypatch.setattr(drafts, "_find", slow_find)
+
+        def save(i):
+            body = drafts.DraftBody(data=_night(2 + i), saved_at=f"2026-03-04T20:00:{i:02d}.000Z",
+                                    base_saved_at=SAVED_AT)
+            with Session(engine) as db:
+                gate.wait()
+                try:
+                    drafts.save_draft("inspection", body, db, idinfo)
+                    return i
+                except HTTPException as e:
+                    assert e.status_code == 409
+                    return None
+
+        with ThreadPoolExecutor(10) as pool:
+            winners = [i for i in pool.map(save, range(10)) if i is not None]
+
+        assert len(winners) == 1
+        with Session(engine) as db:
+            assert db.query(AssessmentDraft).one().data == _night(2 + winners[0])
+    finally:
+        engine.dispose()
+        with admin.begin() as conn:
+            conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+        admin.dispose()

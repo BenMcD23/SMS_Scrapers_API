@@ -46,12 +46,11 @@ def _owner(idinfo: dict) -> str:
     return owner
 
 
-def _find(db: Session, owner: str, kind: str) -> AssessmentDraft | None:
-    return (
-        db.query(AssessmentDraft)
-        .filter(AssessmentDraft.owner == owner, AssessmentDraft.kind == kind)
-        .first()
-    )
+def _find(db: Session, owner: str, kind: str, lock: bool = False) -> AssessmentDraft | None:
+    query = db.query(AssessmentDraft).filter(AssessmentDraft.owner == owner, AssessmentDraft.kind == kind)
+    # Locked for a save, so two saves at once can't both pass the
+    # base_saved_at check and the second silently overwrite the first.
+    return (query.with_for_update() if lock else query).first()
 
 
 def _out(draft: AssessmentDraft) -> dict:
@@ -95,7 +94,7 @@ def save_draft(kind: str, body: DraftBody, db: Session = Depends(get_db),
     if len(json.dumps(body.data)) > MAX_DRAFT_BYTES:
         raise HTTPException(status_code=413, detail="Draft too large to save")
     owner = _owner(idinfo)
-    draft = _find(db, owner, kind)
+    draft = _find(db, owner, kind, lock=True)
     stored_at = draft.saved_at if draft else None
     if "base_saved_at" in body.model_fields_set and body.base_saved_at != stored_at:
         # Built on a copy that has since changed (another phone, an old tab):
