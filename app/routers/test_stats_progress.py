@@ -174,7 +174,7 @@ def test_the_funnel_times_steps_from_the_portals_dates(api, db):
     steps = {s["name"]: s for s in api.get("/stats/funnel", headers=api.as_("nco")).json()["steps"]}
     first, leading = steps["First Class Cadet"], steps["Leading Cadet"]
     assert first["timed_cadets"] == 2
-    # 2024-03-01→05-01 is 61 days, 2024-01-01→04-10 is 100; with two, the upper middle.
-    assert first["median_days_from_previous"] == 100
+    # 2024-03-01→05-01 is 61 days, 2024-01-01→04-10 is 100; with two, the middle (80.5 rounds to 80), not the larger.
+    assert first["median_days_from_previous"] == 80
     assert leading["timed_cadets"] == 2
-    assert leading["median_days_from_previous"] == 270  # 214 and 270 days
+    assert leading["median_days_from_previous"] == 242  # 214 and 270 days: the middle of two, not the larger

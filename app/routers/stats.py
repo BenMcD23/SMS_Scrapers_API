@@ -3,6 +3,7 @@
 from collections import defaultdict
 from datetime import date as date_type
 from datetime import datetime, timedelta
+from statistics import median
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -304,6 +305,7 @@ def save_snapshot(db: Session) -> StatsSnapshot:
             flight=c.flight,
             rank=c.rank,
             classification=c.classification,
+            joined_on=c.joined_on,
             junior=is_junior(c),
             badges=_held_levels(quals.get(c.cin, [])),
         )
@@ -512,7 +514,7 @@ def get_classification_funnel(
             "name": name,
             "reached": reached[i],
             "pct_of_previous": None if i == 0 or not reached[i - 1] else round(100 * reached[i] / reached[i - 1]),
-            "median_days_from_previous": sorted(times)[len(times) // 2] if times else None,
+            "median_days_from_previous": round(median(times)) if times else None,
             "timed_cadets": len(times),
         })
     return {"total": len(cadets), "steps": steps}
@@ -533,7 +535,14 @@ def _portal_step_days(c: Cadet) -> dict[int, int]:
     }
 
 
-RETENTION_MARKS = {"6m": 182, "12m": 365}
+RETENTION_MARKS = {"3m": 91, "6m": 182, "12m": 365}
+# Joiners within this long of an intake's first joiner are the same intake:
+# the squadron takes two a year, and one can be entered over a month boundary.
+INTAKE_SPAN = timedelta(days=92)
+# An intake that began up to this long before per-cadet tracking still counts.
+# ponytail: anyone from it who left in that gap is missed; it only lets the
+# intake that was mid-enrolment when tracking began (Sept 2026) show.
+TRACKING_GRACE = timedelta(days=31)
 
 
 @router.get("/stats/retention")
@@ -541,45 +550,61 @@ def get_intake_retention(
     db: Session = Depends(get_db),
     idinfo: dict = Depends(require_staff_or_nco),
 ):
-    """Cadets grouped by the month they joined, and how many were still on
-    strength 6 and 12 months later.
+    """Cadets grouped into intakes, and how many were still on strength 3, 6 and
+    12 months later.
 
-    The join date is the Volunteer Portal's `joined_on` where the cadet has one
-    (so people who joined before tracking began count too); otherwise it is the
-    first per-cadet snapshot they appear in, and cadets in the very first
-    snapshot are left out because that only says they were already there. A
-    cadet still on strength counts as retained at every mark; one who has left
-    is retained to the last snapshot they appear in. A mark is null until
-    enough time has passed for every cadet in the intake to have reached it."""
+    Cadets who leave are deleted, so leavers are only known from the weekly
+    per-cadet snapshots. Intakes from before those began would only count the
+    cadets who stayed (everyone 100%), so they're left out.
+
+    The join date is the Volunteer Portal's `joined_on`, kept on each snapshot
+    so it outlives the cadet; failing that, the first snapshot they appear in
+    (not the very first snapshot: that only says they were already there).
+    Joiners within INTAKE_SPAN of an intake's first joiner are in that intake.
+    A cadet still on strength counts as retained at every mark; one who has
+    left is retained to the last snapshot they appear in. A mark is null until
+    every cadet in the intake has reached it."""
     timelines, dates = _cadet_timelines(db)
-    current = {cin: joined_on for cin, joined_on in db.query(Cadet.cin, Cadet.joined_on)}
-    if not dates and not any(current.values()):
+    if not dates:
         return []
-    first_ever = dates[0] if dates else None
-    latest = dates[-1] if dates else datetime.now()
-    now = max(latest, datetime.now()) if current else latest
+    current = {cin: joined_on for cin, joined_on in db.query(Cadet.cin, Cadet.joined_on)}
+    tracked_since = dates[0]
+    now = max(dates[-1], datetime.now())
 
-    intakes: dict = defaultdict(list)  # month -> [(joined, still here?, last seen)]
-    for cin, joined_on in current.items():
+    people = []  # (joined, still here?, last seen)
+    for cin in set(current) | set(timelines):
+        points = timelines.get(cin, [])
+        joined_on = current.get(cin) or next((r.joined_on for _, r in reversed(points) if r.joined_on), None)
         if joined_on:
             joined = datetime.combine(joined_on, datetime.min.time())
-        elif cin in timelines and timelines[cin][0][0].date() != first_ever.date():
-            joined = timelines[cin][0][0]
+        elif points and points[0][0].date() != tracked_since.date():
+            joined = points[0][0]
         else:
             continue
-        intakes[joined.strftime("%Y-%m")].append((joined, True, now))
-    for cin, points in timelines.items():
-        if cin in current or points[0][0].date() == first_ever.date():
-            continue
-        joined = points[0][0]
-        intakes[joined.strftime("%Y-%m")].append((joined, False, points[-1][0]))
+        here = cin in current
+        people.append((joined, here, now if here else points[-1][0]))
 
-    out = []
-    for month in sorted(intakes):
-        group = intakes[month]
-        row = {"intake": month, "joined": len(group), "still_on_strength": sum(1 for _, here, _ in group if here)}
+    intakes: list[list] = []
+    for person in sorted(people):
+        if intakes and person[0] - intakes[-1][0][0] <= INTAKE_SPAN:
+            intakes[-1].append(person)
+        else:
+            intakes.append([person])
+
+    out, per_year = [], defaultdict(int)
+    for group in intakes:
+        start = group[0][0]
+        per_year[start.year] += 1
+        if start < tracked_since - TRACKING_GRACE:
+            continue
+        row = {
+            "intake": start.strftime("%Y-%m"),
+            "label": f"{start.year} intake {per_year[start.year]}",
+            "joined": len(group),
+            "still_on_strength": sum(1 for _, here, _ in group if here),
+        }
         for key, days in RETENTION_MARKS.items():
-            due = max(j for j, _, _ in group) + timedelta(days=days)
+            due = group[-1][0] + timedelta(days=days)
             row[key] = None if now < due else sum(1 for j, _, last in group if last >= j + timedelta(days=days))
         out.append(row)
     return out
