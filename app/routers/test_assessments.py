@@ -427,6 +427,10 @@ def test_single_and_combined_pdfs(api, db, cadet):
 
     single = api.get(f"/assessments/{first}/pdf", headers=STAFF)
     assert single.status_code == 200 and single.content.startswith(b"%PDF")
+    # The sheet's own PDF carries its uploaded lesson plan after the 2-page sheet.
+    assert len(PdfReader(io.BytesIO(single.content)).pages) == 3
+    second = api.get(f"/assessments/{first + 1}/pdf", headers=STAFF)
+    assert len(PdfReader(io.BytesIO(second.content)).pages) == 2
 
     combined = api.get("/assessments/group/1/MOI/combined-pdf", headers=STAFF)
     assert combined.status_code == 200
