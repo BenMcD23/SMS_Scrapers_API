@@ -43,6 +43,7 @@ def _snapshot(db, at: datetime, cadets: list[dict]) -> StatsSnapshot:
             flight=c.get("flight", "A"),
             rank=c.get("rank"),
             classification=c.get("classification"),
+            joined_on=c.get("joined_on"),
             junior=c.get("classification") in (None, "Junior Cadet"),
             badges=c.get("badges", {}),
         ))
@@ -290,18 +291,65 @@ def test_retention_groups_intakes_and_leaves_out_who_was_already_there(api, db):
     db.add(Cadet(cin=2, first_name="Still", last_name="Here"))
     db.commit()
     body = api.get("/stats/retention", headers=api.as_("nco")).json()
-    assert body == [{"intake": "2025-02", "joined": 2, "still_on_strength": 1, "6m": 1, "12m": 1}]
+    assert body == [{"intake": "2025-02", "label": "2025 intake 1", "joined": 2,
+                     "still_on_strength": 1, "3m": 2, "6m": 1, "12m": 1}]
 
 
-def test_retention_counts_current_cadets_by_their_portal_join_date(api, db):
-    # Joined before snapshots began, so first-appearance would never see them.
-    _snapshot(db, _now() - timedelta(days=30), [{"cin": 1}, {"cin": 2}, {"cin": 3}, {"cin": 4}, {"cin": 5}])
+def test_retention_leaves_out_intakes_from_before_tracking_began(api, db):
+    # The bug: leavers are deleted, so an intake from before per-cadet tracking
+    # only had its stayers counted and always read 100%.
+    _snapshot(db, _now() - timedelta(days=30), [{"cin": c} for c in range(1, 6)])
     for cin in range(1, 6):
         db.add(Cadet(cin=cin, first_name="C", last_name=str(cin), joined_on=date(2025, 3, 10 + cin)))
     db.commit()
+    assert api.get("/stats/retention", headers=api.as_("nco")).json() == []
+
+
+def test_retention_keeps_an_intake_that_was_mid_enrolment_when_tracking_began(api, db):
+    t0 = _now() - timedelta(days=60)
+    joined = (t0 - timedelta(days=17)).date()  # Sept 2026: joined 22nd, tracked from 9 Oct
+    _snapshot(db, t0, [{"cin": 1, "joined_on": joined}])
+    db.add(Cadet(cin=1, first_name="A", last_name="B", joined_on=joined))
+    db.commit()
     [row] = api.get("/stats/retention", headers=api.as_("nco")).json()
-    assert row["intake"] == "2025-03" and row["joined"] == 5 and row["still_on_strength"] == 5
-    assert row["6m"] == 5 and row["12m"] == 5
+    assert row["joined"] == 1 and row["intake"] == joined.strftime("%Y-%m")
+
+
+def test_a_leaver_counts_against_their_intake_by_the_join_date_on_their_snapshots(api, db):
+    t0 = datetime(2025, 3, 3, 21)
+    for i in range(60):
+        cadets = [{"cin": 1, "joined_on": date(2025, 3, 1)}]
+        if i < 10:
+            # Joined before tracking (so not first appearance), left after ~10 weeks.
+            cadets.append({"cin": 2, "joined_on": date(2025, 2, 25)})
+        _snapshot(db, t0 + timedelta(days=7 * i), cadets)
+    db.add(Cadet(cin=1, first_name="Stay", last_name="Er", joined_on=date(2025, 3, 1)))
+    db.commit()
+    [row] = api.get("/stats/retention", headers=api.as_("nco")).json()
+    assert row["intake"] == "2025-02" and row["joined"] == 2
+    # The leaver lasted 10 weeks: gone before the first mark.
+    assert row["still_on_strength"] == 1 and row["3m"] == 1 and row["6m"] == 1 and row["12m"] == 1
+
+
+def test_joiners_within_three_months_are_one_intake_and_later_ones_the_next(api, db):
+    _snapshot(db, datetime(2024, 1, 1, 21), [{"cin": 99}])  # tracking began; 99 has since left
+    joins = {1: date(2024, 3, 28), 2: date(2024, 4, 3), 3: date(2024, 5, 20),  # one intake over 3 months
+             4: date(2024, 9, 10), 5: date(2024, 10, 1),                       # the autumn one
+             6: date(2025, 4, 2)}
+    for cin, joined_on in joins.items():
+        db.add(Cadet(cin=cin, first_name="Ñoño", last_name=str(cin), joined_on=joined_on))
+    db.commit()
+    body = api.get("/stats/retention", headers=api.as_("nco")).json()
+    assert [(r["intake"], r["label"], r["joined"]) for r in body] == [
+        ("2024-03", "2024 intake 1", 3), ("2024-09", "2024 intake 2", 2), ("2025-04", "2025 intake 1", 1)]
+
+
+def test_a_snapshot_keeps_each_cadets_join_date(api, db):
+    db.add_all([Cadet(cin=1, first_name="A", last_name="B", joined_on=date(2026, 9, 22)),
+                Cadet(cin=2, first_name="C", last_name="D")])
+    db.commit()
+    api.post("/stats/snapshot", headers=api.as_("staff"))
+    assert dict(db.query(CadetSnapshot.cin, CadetSnapshot.joined_on)) == {1: date(2026, 9, 22), 2: None}
 
 
 def test_retention_marks_are_null_until_the_intake_reaches_them(api, db):
@@ -310,10 +358,14 @@ def test_retention_marks_are_null_until_the_intake_reaches_them(api, db):
     _snapshot(db, t0 + timedelta(days=7), [{"cin": 1}, {"cin": 2}])
     _snapshot(db, t0 + timedelta(days=99), [{"cin": 1}, {"cin": 2}])
     [row] = api.get("/stats/retention", headers=api.as_("nco")).json()
-    assert row["joined"] == 1 and row["6m"] is None and row["12m"] is None
+    # 99 days in: past 3 months, not yet 6.
+    assert row["joined"] == 1 and row["3m"] == 1 and row["6m"] is None and row["12m"] is None
 
 
-def test_retention_with_no_history_is_empty(api):
+def test_retention_with_no_history_is_empty(api, db):
+    # Join dates alone say nothing about who left.
+    db.add(Cadet(cin=1, first_name="A", last_name="B", joined_on=date(2026, 9, 22)))
+    db.commit()
     assert api.get("/stats/retention", headers=api.as_("nco")).json() == []
 
 
