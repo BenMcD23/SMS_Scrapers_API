@@ -110,10 +110,17 @@ def _form_pdf(value: str) -> bytes:
     return buf.getvalue()
 
 
-def _ink(pdf: bytes) -> list[int]:
-    import pypdfium2 as pdfium
-    doc = pdfium.PdfDocument(pdf)
-    return [int((p.render(scale=1, may_draw_forms=False).to_numpy()[..., :3] < 200).sum()) for p in doc]
+def _painted_entries(pdf: bytes) -> list[list[bytes]]:
+    """Per page: the appearance streams painted into it (the visible entries)."""
+    import io
+
+    from pypdf import PdfReader
+
+    out = []
+    for page in PdfReader(io.BytesIO(pdf)).pages:
+        xobjs = page["/Resources"].get("/XObject", {})
+        out.append([xobjs[k].get_object().get_data() for k in xobjs if k.startswith("/FlatW")])
+    return out
 
 
 def test_merge_keeps_filled_form_fields_visible_and_separate():
@@ -126,9 +133,13 @@ def test_merge_keeps_filled_form_fields_visible_and_separate():
     from assessment_builders.pdf_utils import merge_pdfs
 
     merged = merge_pdfs([_form_pdf("ONE"), _form_pdf("TWO")])
-    assert len(PdfReader(io.BytesIO(merged)).pages) == 2
-    assert all(n > 1000 for n in _ink(merged))  # entry + tick are painted into the page
-    assert _ink(merged)[0] != _ink(merged)[1]
+    pages = PdfReader(io.BytesIO(merged)).pages
+    assert len(pages) == 2
+    assert all(not page.get("/Annots") for page in pages)  # no live widgets left to collide
+    painted = _painted_entries(merged)
+    assert all(len(p) == 2 for p in painted)  # the text box and the tick
+    assert any(b"ONE" in d for d in painted[0]) and any(b"TWO" in d for d in painted[1])
+    assert not any(b"TWO" in d for d in painted[0])
 
 
 def test_merge_still_skips_unreadable_blob_between_good_ones():
