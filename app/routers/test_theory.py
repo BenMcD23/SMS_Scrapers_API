@@ -80,6 +80,19 @@ def test_classification_subjects_have_three_lessons_and_badges_one(api):
     assert lessons["rocketry"]["parts"] == 3
 
 
+def test_blue_space_is_four_lessons_done_once_the_badge_is_held(api, roster, db):
+    lessons = {lesson["key"]: lesson for lesson in api.get("/cadets/theory/lessons", headers=STAFF).json()}
+    assert lessons["blue_space"] == {"key": "blue_space", "name": "Blue Space", "category": "Badges", "parts": 4,
+                                     "custom": False}
+    mark(api, [1], [{"key": "blue_space", "part": p} for p in (1, 2, 3)])
+    db.add(CadetQualification(cadet_id=2, qual_type="Blue Space Studies", status="true"))
+    db.commit()
+
+    rows = {r["cin"]: r["subjects"] for r in api.get("/cadets/theory/progress", headers=STAFF).json()}
+    assert rows[1]["blue_space"] == {"lessons": [1, 2, 3], "taught": False, "passed": False, "exam": None}
+    assert rows[2]["blue_space"]["passed"] is True
+
+
 # ── recording ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("lessons,detail", [

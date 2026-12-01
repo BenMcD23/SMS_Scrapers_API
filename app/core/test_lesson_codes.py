@@ -10,7 +10,7 @@ from core.theory_lessons import THEORY_LESSONS
 # Fingerprint of every (subject, lesson) → code pair already handed out. If this
 # fails you've changed a code that is on someone's slides: put it back. Adding
 # codes for a new lesson is fine; update the fingerprint to include them.
-PUBLISHED = "4991c9398b4e1845e78c2308ed32b4fc5b79b3fffeb5cc250e47c76ce71459a3"
+PUBLISHED = "4a052be27b221e18881dabd769a668a9f4a1012aa38b25c9d913211248bc8082"
 
 
 def _fingerprint(codes) -> str:

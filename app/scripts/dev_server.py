@@ -422,7 +422,7 @@ def seed_fieldcraft(db, cadets, rng, now: datetime) -> None:
 
 def seed_portal(db, cadets, rng, now: datetime) -> None:
     from core.portal_data import EXAM_LESSON_KEYWORDS
-    from core.theory_lessons import CLASSIFICATION_ORDER, LEADING, SENIOR_MASTER, THEORY_LESSONS
+    from core.theory_lessons import BADGES, CLASSIFICATION_ORDER, LEADING, SENIOR_MASTER, THEORY_LESSONS
     from database.models import (
         CadetFlight,
         CadetPortalData,
@@ -442,6 +442,17 @@ def seed_portal(db, cadets, rng, now: datetime) -> None:
             when = min(when + timedelta(days=rng.randint(60, 300)), today)
             dates[name] = when.isoformat()
         c.classification_dates = dates or None
+        # Badge theory for anyone, so Theory progress has lessons on it: a
+        # third of cadets part-way or done with each, Blue Space's four too.
+        for lesson in THEORY_LESSONS:
+            if lesson.category == BADGES and rng.random() < 0.33:
+                had = rng.randint(1, lesson.parts)
+                for part in range(1, had + 1):
+                    db.add(CadetTheoryLesson(cadet_id=c.cin, lesson_key=lesson.key, part=part,
+                                             attended_at=now - timedelta(days=7 * part), recorded_by="QR check-in"))
+                if had == lesson.parts:  # every lesson in is taught, as recording keeps it
+                    db.add(CadetTheoryProgress(cadet_id=c.cin, lesson_key=lesson.key,
+                                               completed_at=now - timedelta(days=7), recorded_by="QR check-in"))
         if not reached:
             continue
 
