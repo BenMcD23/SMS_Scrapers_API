@@ -40,6 +40,7 @@ from routers import (
     check_ins,
     classification_day,
     committee,
+    discipline,
     drill,
     events,
     flying,
@@ -250,6 +251,7 @@ app.include_router(nco_holidays.router)
 app.include_router(nco_appraisals.router)
 app.include_router(nco_comments.router)
 app.include_router(nco_staff_notes.router)
+app.include_router(discipline.router)
 app.include_router(attendance.router)
 app.include_router(parade_reports.router)
 app.include_router(leaving.router)

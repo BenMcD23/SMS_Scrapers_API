@@ -35,6 +35,7 @@ from scripts.dev_server import (
     seed_assistant,
     seed_audit,
     seed_check_ins,
+    seed_discipline,
     seed_drill,
     seed_inspections,
     seed_nco_notes,
@@ -409,6 +410,7 @@ def _seed_everything(api, db):
     seed_theory_custom(api, staff)
     seed_check_ins(api, staff, db, now=NOW)
     seed_nco_notes(api, staff, db, now=NOW)
+    seed_discipline(api, staff, db, now=NOW)
     seed_training(api, staff, db, now=NOW)
     seed_drill(api, staff, db, now=NOW)
     seed_staff_compliance(db, now=NOW)
@@ -654,6 +656,22 @@ def test_the_seeded_nco_notes_show_every_state_the_page_draws(api, db):
     assert {n["is_mine"] for n in notes} == {True, False}
     assert any(n["updated_at"] for n in notes)
     assert {n["author_name"] for n in notes if not n["is_mine"]} == {"Sarah Hughes"}
+
+
+def test_the_seeded_discipline_log_shows_every_state_the_page_draws(api, db):
+    # An entry still waiting for an action, ones dealt with, an edited one, a
+    # cadet with two, and one by someone else (read-only to the dev login).
+    seed(db, now=NOW)
+    staff = api.as_("staff")
+    seed_nco_notes(api, staff, db, now=NOW)  # adds the second member of staff
+    seed_discipline(api, staff, db, now=NOW)
+    entries = api.get("/discipline", headers=staff).json()["entries"]
+    assert len(entries) == 4
+    assert {e["action_taken"] is None for e in entries} == {True, False}
+    assert any(e["updated_at"] for e in entries)
+    assert {e["can_change"] for e in entries} == {True, False}
+    cins = [e["cadet_cin"] for e in entries]
+    assert any(cins.count(c) > 1 for c in cins)
 
 
 def test_the_training_pages_have_links_in_every_state_and_a_night_grouped_from_the_door(api, db):
