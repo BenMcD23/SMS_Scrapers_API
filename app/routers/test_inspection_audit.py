@@ -91,7 +91,6 @@ def test_squadron_audit_compares_flights_and_names_the_lowest_scorers():
         "2026-01-07",
         mark(1, 9), mark(2, 4, fault("Shoes", "dull"), fault("Tie", "loose")),
         mark(3, 6, fault("Belt", "dirty")), mark(77, 5),
-        mark(4, 1, fault("Shoes", "dull")),  # left the squadron — ignored
     )]
     a = audit_mod.build_audit(sheets, CADETS)
     assert [f["flight"] for f in a["flights"]] == ["A", "B", "Unassigned"]
@@ -173,6 +172,16 @@ def test_one_marker_or_one_night_shows_no_marker_comparison():
 
 # ── AI write-up ───────────────────────────────────────────────────────────────
 
+def test_banned_cadets_count_in_flight_and_squadron_audits():
+    # Banned only bars events, so Zoë (banned, B flight) is counted like anyone.
+    sheets = [sheet("2026-01-07", mark(3, 6), mark(4, 2, fault("Shoes", "dull")))]
+    squadron = audit_mod.build_audit(sheets, CADETS)
+    assert squadron["summary"]["cadets"] == 2 and squadron["summary"]["score_avg"] == 4.0
+    flight_b = audit_mod.build_audit(sheets, CADETS, "flight", flight="B")
+    assert flight_b["summary"]["cadets"] == 2
+    assert "Zoë Öztürk" in [c["name"] for c in squadron["cadets_to_watch"]]
+
+
 def test_the_prompt_carries_tags_not_names_and_names_come_back(monkeypatch):
     seen = {}
 
@@ -182,8 +191,7 @@ def test_the_prompt_carries_tags_not_names_and_names_come_back(monkeypatch):
 
     monkeypatch.setattr(audit_mod, "generate", fake_generate)
     sheets = [sheet("2026-01-07", mark(1, 4, fault("Shoes", "Dull")), mark(4, 2), mark(3, 6))]
-    cadets = {**CADETS, 4: {**CADETS[4], "banned": False}}
-    a = audit_mod.build_audit(sheets, cadets)
+    a = audit_mod.build_audit(sheets, CADETS)
     out = audit_mod.write_up(a)
 
     prompt = seen["prompt"]

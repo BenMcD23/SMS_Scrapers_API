@@ -19,7 +19,6 @@ def squadron(db):
         Cadet(cin=2, first_name="Ben", last_name="Baker", flight="A"),
         Cadet(cin=3, first_name="Cal", last_name="Cole", flight="A"),
         Cadet(cin=4, first_name="Dee", last_name="Dunn", flight="B"),
-        Cadet(cin=5, first_name="Eve", last_name="Ent", flight="A", banned=True),
     ])
     # Ben has a logged absence for the parade night.
     db.add(CadetAbsence(cadet_id=2, date_from=datetime(2026, 3, 1), date_to=datetime(2026, 3, 10),
@@ -134,7 +133,7 @@ def test_submit_resolves_the_whole_flight(api, db, squadron):
     assert res.status_code == 200
     body = res.json()
     # Cal marked absent with no log = AWOL; Ben (not marked, has a log) is
-    # excused; banned Eve and B-flight Dee aren't pulled in.
+    # excused; B-flight Dee isn't pulled in.
     assert body["awol"] == [3]
     assert body["flight_scores"] == {"A": {"total": 3.0, "present_count": 1, "awol_count": 1}}
 
@@ -144,6 +143,16 @@ def test_submit_resolves_the_whole_flight(api, db, squadron):
     assert marks[2] == {**marks[2], "absent": True, "awol": False, "auto": True}
     assert sheet.data["uniform"] == "mtp"
     assert sheet.submitted_by == "staff@317atc.co.uk"
+
+
+def test_a_banned_cadet_is_still_on_their_flights_roster(api, db, squadron):
+    # Banned only bars a cadet from events. They still parade, so an unmarked
+    # banned cadet with no absence log is AWOL like anyone else in the flight.
+    db.add(Cadet(cin=5, first_name="Eve", last_name="Ent", flight="A", banned=True))
+    db.commit()
+    body = _submit(api, [{"cin": 1, "score": 8}, {"cin": 3, "score": 6}]).json()
+    assert body["awol"] == [5]
+    assert body["flight_scores"]["A"] == {"total": 14 - insp.AWOL_PENALTY, "present_count": 2, "awol_count": 1}
 
 
 def test_unmarked_cadet_without_a_log_is_awol(api, squadron):
@@ -240,6 +249,14 @@ def test_submit_validation(api, bad):
 
 # ── history ───────────────────────────────────────────────────────────────────
 
+def test_history_includes_banned_cadets(api, db, squadron):
+    db.add(Cadet(cin=5, first_name="Eve", last_name="Ent", flight="A", banned=True))
+    db.commit()
+    _submit(api, [{"cin": 1, "score": 8}, {"cin": 5, "score": 6}], date="2026-03-04")
+    rows = {r["cin"]: r for r in api.get("/inspections/history", headers=STAFF).json()["cadets"]}
+    assert (rows[5]["last_name"], rows[5]["score_avg"], rows[5]["attendance_avg"]) == ("Ent", 6.0, 100.0)
+
+
 def test_history_ranks_and_averages(api, squadron):
     _submit(api, [{"cin": 1, "score": 8}, {"cin": 3, "score": 6}, {"cin": 4, "score": 8}], date="2026-03-04")
     _submit(api, [{"cin": 1, "score": 6}, {"cin": 3, "absent": True}, {"cin": 4, "score": 8}], date="2026-03-11")
@@ -247,7 +264,6 @@ def test_history_ranks_and_averages(api, squadron):
     body = api.get("/inspections/history", headers=STAFF).json()
     assert body["inspection_count"] == 2 and body["dates"] == ["2026-03-04", "2026-03-11"]
     rows = {r["cin"]: r for r in body["cadets"]}
-    assert 5 not in rows  # banned cadets are left out
 
     assert (rows[1]["attendance_avg"], rows[1]["score_avg"], rows[1]["overall"]) == (100.0, 7.0, 7.0)
     assert (rows[4]["attendance_avg"], rows[4]["score_avg"], rows[4]["overall"]) == (100.0, 8.0, 8.0)

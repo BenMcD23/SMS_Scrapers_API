@@ -152,7 +152,9 @@ def submit_inspection(
     in_scope = {f for f in flight_by_cin.values() if f}
     roster = (
         db.query(Cadet)
-        .filter(Cadet.flight.in_(in_scope), Cadet.banned.is_(False))
+        # Banned only bars a cadet from events; they still parade and are
+        # inspected, so they're on their flight's roster like anyone else.
+        .filter(Cadet.flight.in_(in_scope))
         .all()
         if in_scope else []
     )
@@ -377,9 +379,10 @@ def inspection_history(
         since = (datetime.now() - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
         query = query.filter(InspectionSheet.date >= since)
     sheets = query.order_by(InspectionSheet.date).all()
+    # Every cadet on the roll, banned ones included: banned only bars events.
+    # Cadets who have left are no longer in Cadets, so they drop out here.
     cadets = (
         db.query(Cadet)
-        .filter(Cadet.banned.is_(False))
         .order_by(Cadet.last_name, Cadet.first_name)
         .all()
     )
