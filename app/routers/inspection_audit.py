@@ -83,9 +83,9 @@ def _records(sheets: list[dict], cadets: dict[int, dict], scope: str,
              flight: str | None, cin: int | None) -> list[dict]:
     """One row per cadet per night in scope, oldest first.
 
-    Cadets who have left (banned) are dropped from flight and squadron audits so
-    they don't drag a flight's figures, but a cadet audit names its cadet
-    explicitly, so it still works for them."""
+    Banned cadets are counted like anyone else: banned only bars a cadet from
+    events, it doesn't mean they've left. A cadet audit names its cadet
+    explicitly, so it works for any cin on the sheets."""
     out = []
     for s in sorted(sheets, key=lambda s: s["date"]):
         for m in s["marks"]:
@@ -97,11 +97,8 @@ def _records(sheets: list[dict], cadets: dict[int, dict], scope: str,
             if scope == "cadet":
                 if mcin != cin:
                     continue
-            else:
-                if cadet and cadet.get("banned"):
-                    continue
-                if scope == "flight" and mflight != flight:
-                    continue
+            elif scope == "flight" and mflight != flight:
+                continue
             faults, positives = _split_comments(m.get("comments") or [])
             out.append({
                 "date":      s["date"],
