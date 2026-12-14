@@ -9,9 +9,9 @@ what the portal returned in the first real syncs.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
-from core.theory_lessons import THEORY_LESSON_BY_KEY
+from core.theory_lessons import THEORY_LESSON_BY_KEY, THEORY_LESSONS
 
 # The portal writes "no date" as .NET's DateTime.MinValue.
 _NO_DATE = "0001-01-01"
@@ -173,6 +173,36 @@ def exam_states(raw_exams) -> dict[str, str]:
         if key in THEORY_LESSON_BY_KEY and e.get("enrolled") is True:
             out.setdefault(key, "enrolled")
     return {k: v for k, v in out.items() if k not in passed}
+
+
+def exams_to_remind(raw_exams, today: date, cooloff_days: int) -> list[str]:
+    """Lesson keys of the exams a cadet has been assigned and should be nudged
+    to sit, in lesson order.
+
+    Assigned is an enrolment on the portal, or a result still in progress. Never
+    nudged: a passed exam, an exam nobody assigned (a fail with no enrolment on
+    it is not a resit), and a resit whose cooling-off hasn't ended, counted
+    from the last fail. A fail with no date can't be timed, so it counts as
+    failed today rather than risk emailing too early."""
+    raw = raw_exams if isinstance(raw_exams, dict) else {}
+    assigned, passed, failed_on = set(), set(), {}
+    for r in _rows(raw.get("results")):
+        key = exam_lesson_key(_text(r, "courseName") or "")
+        if key not in THEORY_LESSON_BY_KEY:
+            continue
+        if r.get("status") == 2:
+            passed.add(key)
+        elif r.get("status") == 1:
+            assigned.add(key)
+        elif r.get("status") == _FAILED:
+            failed_on[key] = max(failed_on.get(key, date.min), _day(r.get("updatedDate")) or today)
+    for e in _rows(raw.get("enrolments")):
+        key = exam_lesson_key(_text(e, "courseName") or "")
+        if key in THEORY_LESSON_BY_KEY and e.get("enrolled") is True:
+            assigned.add(key)
+    cooloff = timedelta(days=cooloff_days)
+    due = {k for k in assigned - passed if k not in failed_on or failed_on[k] + cooloff <= today}
+    return [lesson.key for lesson in THEORY_LESSONS if lesson.key in due]
 
 
 # ── Fieldcraft lessons ────────────────────────────────────────────────────────

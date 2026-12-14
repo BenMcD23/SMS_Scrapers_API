@@ -172,6 +172,26 @@ def staff_compliance_email_html(name: str | None, rows: list[tuple[str, str, str
     """
 
 
+def exam_reminder_email_html(name: str, exams: list[str]) -> str:
+    """The weekly nudge to a cadet with exams assigned on the Volunteer Portal."""
+    items = "".join(f"<li>{_esc(e)}</li>" for e in exams)
+    one = len(exams) == 1
+    return f"""
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
+      <h2 style="margin:0 0 4px">Exam Reminder</h2>
+      <hr style="border:none;border-top:2px solid #1565c0;margin:0 0 20px">
+      <p>Hi {_esc(name)},</p>
+      <p>You've been put in for {"this exam" if one else "these exams"} but we can't see that you've
+      passed {"it" if one else "them"} yet:</p>
+      <ul>{items}</ul>
+      <p>Log in to the <a href="https://volunteers.bader.mod.uk/exams">Volunteer Portal</a> and sit
+      {"it" if one else "them"} when you can. If you've already passed, ignore this: it can take a
+      few days for us to catch up. Ask an NCO if you're stuck.</p>
+      {FOOTER}
+    </div>
+    """
+
+
 def ban_alert_email_html(rows: list[tuple[str, str]]) -> str:
     """rows: (cadet_name, event_title) — a banned cadet found signed up to an event."""
     trs = "".join(
