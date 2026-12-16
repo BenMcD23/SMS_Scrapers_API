@@ -561,3 +561,94 @@ def test_run_and_wait_gives_up_on_a_run_that_never_finishes(db, creds, fresh_sta
     clock = iter([0, sc.SCRAPER_MAX_RUNTIME_SECONDS + 1])
     monkeypatch.setattr(sc, "time", SimpleNamespace(sleep=lambda s: None, monotonic=lambda: next(clock)))
     assert sc.run_scraper_and_wait("cadet-quali", creds.id, creds.email, "parade report (x)") is False
+
+
+# ── browser slots ─────────────────────────────────────────────────────────────
+# On a one-core node, parallel Chromiums starved each other into Bader page
+# timeouts, so a run waits for a free browser slot first.
+
+@pytest.fixture
+def one_slot(monkeypatch):
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(sc, "_browser_slots", slots)
+    monkeypatch.setattr(sc, "SLOT_POLL_SECONDS", 0.01)
+    return slots
+
+
+def _wait_until(cond, timeout=5.0):
+    import time
+    deadline = time.monotonic() + timeout
+    while not cond():
+        assert time.monotonic() < deadline, "timed out waiting"
+        time.sleep(0.01)
+
+
+def test_a_run_waits_for_a_busy_browser_slot_then_runs(db, creds, fresh_state, one_slot, monkeypatch):
+    ran = []
+    monkeypatch.setitem(sc.SCRAPER_FUNCS, "medical", lambda *a, **k: ran.append(True))
+    one_slot.acquire()  # another scraper holds the only slot
+
+    t = threading.Thread(target=sc.run_named_scraper_task,
+                         args=("medical", sc.SCRAPER_FUNCS["medical"], creds.id, creds.email))
+    t.start()
+    _wait_until(lambda: any(m["value"] == "Waiting for another scraper to finish"
+                            for m in _messages(fresh_state["medical"])))
+    assert ran == []  # not started while the slot is taken
+
+    one_slot.release()
+    t.join(5)
+    assert ran == [True]
+    assert _messages(fresh_state["medical"])[-1] == {"type": "status", "value": "done"}
+    assert db.query(ScraperRun).one().success is True
+
+
+def test_a_run_stopped_while_queued_never_starts(db, creds, fresh_state, one_slot, monkeypatch):
+    ran = []
+    monkeypatch.setitem(sc.SCRAPER_FUNCS, "staff", lambda *a, **k: ran.append(True))
+    one_slot.acquire()
+    state = fresh_state["staff"]
+
+    t = threading.Thread(target=sc.run_named_scraper_task,
+                         args=("staff", sc.SCRAPER_FUNCS["staff"], creds.id, creds.email))
+    t.start()
+    _wait_until(lambda: len(state["messages"]) > 0)
+    state["stop_reason"] = "manual"  # what /stop-scraper does
+    state["stop_event"].set()
+    t.join(5)
+
+    assert ran == []
+    assert _messages(state)[-1] == {"type": "status", "value": "stopped"}
+    assert db.query(ScraperRun).count() == 0
+    # It never held the slot, so it mustn't give one back either.
+    one_slot.release()
+    with pytest.raises(ValueError):
+        one_slot.release()
+
+
+@pytest.mark.parametrize("outcome", ["done", "crash"])
+def test_the_slot_is_freed_however_a_run_ends(db, creds, fresh_state, one_slot, monkeypatch, outcome):
+    def scraper(*a, **k):
+        if outcome == "crash":
+            raise RuntimeError("Bader changed its HTML")
+
+    sc.run_named_scraper_task("absences", scraper, creds.id, creds.email)
+    assert one_slot.acquire(blocking=False)  # free again for the next run
+
+
+def test_the_watchdog_starts_only_once_the_run_has_a_slot(db, creds, fresh_state, one_slot, monkeypatch):
+    # Queueing behind a long scrape mustn't count as this run stalling.
+    order = []
+    monkeypatch.setattr(sc, "start_watchdog", lambda *a, **k: order.append("watchdog"))
+    one_slot.acquire()
+    t = threading.Thread(target=sc.run_named_scraper_task,
+                         args=("medical", lambda *a, **k: order.append("scrape"), creds.id, creds.email))
+    t.start()
+    _wait_until(lambda: len(fresh_state["medical"]["messages"]) > 0)
+    assert order == []
+    one_slot.release()
+    t.join(5)
+    assert order == ["watchdog", "scrape"]
+
+
+def test_there_is_always_at_least_one_browser_slot():
+    assert sc.BROWSER_SLOTS >= 1

@@ -10,6 +10,11 @@ from scripts.waiter import safe_click, wait_for_aspx_load, wait_for_preloader
 
 MIN_FREE_RAM_MB = 500
 
+# Bader's report pages (unitPersonnelClassifications.aspx above all) can take
+# longer than Playwright's 30s default to load, and longer again on a busy
+# node, which failed whole runs. Calls that pass their own timeout keep it.
+NAVIGATION_TIMEOUT_MS = 90_000
+
 
 def check_ram_ok() -> tuple[bool, float]:
     available = psutil.virtual_memory().available / (1024 * 1024)
@@ -56,6 +61,7 @@ _pool = BrowserPool()
 
 def init_driver() -> tuple[BrowserContext, Page]:
     context = _pool.new_context()
+    context.set_default_navigation_timeout(NAVIGATION_TIMEOUT_MS)
     page = context.new_page()
     return context, page
 

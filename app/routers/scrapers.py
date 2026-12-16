@@ -50,6 +50,30 @@ SCRAPER_IDLE_TIMEOUT_SECONDS = 300
 # Backstop for a run that keeps logging but never finishes.
 SCRAPER_MAX_RUNTIME_SECONDS = 3 * 60 * 60
 WATCHDOG_POLL_SECONDS = 15
+
+# Each named scraper drives its own Chromium. On a small node (oracle2, where
+# the API lands when home is down, has one core) several at once starve each
+# other and Bader page loads time out - which scraper failed depended on what
+# else happened to be running. So a run waits for a slot: about one per two
+# cores, so one at a time on oracle2 and six on home.
+BROWSER_SLOTS = max(1, (os.cpu_count() or 1) // 2)
+_browser_slots = threading.BoundedSemaphore(BROWSER_SLOTS)
+SLOT_POLL_SECONDS = 5
+
+
+def _wait_for_browser_slot(state: dict, stop_event: threading.Event) -> bool:
+    """Take a browser slot, waiting for one if they're all in use. False if
+    the run was stopped while it waited (it then holds no slot)."""
+    if _browser_slots.acquire(blocking=False):
+        return True
+    with state["lock"]:
+        state["messages"].append(json.dumps({
+            "type": "info", "value": "Waiting for another scraper to finish",
+        }))
+    while not _browser_slots.acquire(timeout=SLOT_POLL_SECONDS):
+        if stop_event.is_set():
+            return False
+    return True
 RUN_LOG_RETENTION_DAYS = 7
 
 # ── Per-scraper state for the named scrapers ──────────────────────────────────────────────
@@ -253,8 +277,6 @@ def run_named_scraper_task(name: str, scraper_func, user_id: int, user_email: st
         stop_event.set()
         _quit_context(state)
 
-    start_watchdog(state, name, on_timeout, is_current=lambda: state["run_id"] == run_id)
-
     def append_stop_outcome():
         if state["stop_reason"] == "manual":
             state["messages"].append(json.dumps({"type": "status", "value": "stopped"}))
@@ -262,8 +284,13 @@ def run_named_scraper_task(name: str, scraper_func, user_id: int, user_email: st
             state["messages"].append(json.dumps({"type": "error", "value": "Scraper timed out."}))
 
     started_at = len(state["messages"])
+    has_slot = False
     try:
-        scraper_func(state["messages"], state["lock"], user_id, db, stop_event, on_context_ready=on_context_ready)
+        has_slot = _wait_for_browser_slot(state, stop_event)
+        if has_slot:
+            # Only once it has a slot: time spent queueing isn't a stall.
+            start_watchdog(state, name, on_timeout, is_current=lambda: state["run_id"] == run_id)
+            scraper_func(state["messages"], state["lock"], user_id, db, stop_event, on_context_ready=on_context_ready)
 
         with state["lock"]:
             if stop_event.is_set():
@@ -283,6 +310,8 @@ def run_named_scraper_task(name: str, scraper_func, user_id: int, user_email: st
             else:
                 state["messages"].append(json.dumps({"type": "error", "value": f"Crash: {str(e)}"}))
     finally:
+        if has_slot:
+            _browser_slots.release()
         state["context"] = None
         if state["stop_reason"] != "manual":
             try:
@@ -489,8 +518,8 @@ def stop_upload_job(job_id: str, idinfo: dict = Depends(require_staff)):
 @router.get("/scraper-host")
 def scraper_host(idinfo: dict = Depends(require_staff)):
     """Which node this pod runs on. The API fails over to oracle2 when home is
-    down, and the Bader scrapers don't work from the Oracle nodes, so the
-    scraper page warns while we're there. NODE_NAME comes from the downward API
+    down, and oracle2 has one core, so scrapers there run one at a time and
+    slowly; the scraper page warns while we're there. NODE_NAME comes from the downward API
     (deploy/base/api.yaml); unset locally, which reads as "not Oracle"."""
     node = os.environ.get("NODE_NAME", "")
     return {"node": node or None, "on_oracle": node.startswith("oracle")}

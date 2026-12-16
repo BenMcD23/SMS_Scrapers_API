@@ -40,18 +40,20 @@ spec:
                   - key: kubernetes.io/hostname
                     operator: In
                     values: [oracle2]
-        # Sit next to the database primary, so queries don't cross the
-        # tailnet. The switchover CronJob restarts this pod after it moves
-        # the primary.
-        podAffinity:
+          # Run on home. The Bader scrapers run in this pod, one Chromium
+          # each, and oracle2's single core can't keep up: page loads time
+          # out and runs fail at random. This used to follow the database
+          # primary instead, which took it to oracle2 when the primary moved
+          # there; queries now cross the tailnet to it, which costs a few ms.
+          # In prod the switchover CronJob moves it back here once home has
+          # been steady after an outage.
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100
-              podAffinityTerm:
-                topologyKey: kubernetes.io/hostname
-                labelSelector:
-                  matchLabels:
-                    cnpg.io/cluster: sms-db
-                    cnpg.io/instanceRole: primary
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [home]
       # Default is 5 minutes on a dead node before rescheduling.
       tolerations:
         - key: node.kubernetes.io/unreachable
