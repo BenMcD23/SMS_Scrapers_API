@@ -199,6 +199,9 @@ def ban_alert_email_html(rows: list[tuple[str, str]]) -> str:
 
 
 def ready_to_collect_email_html(cadet_name: str, item_name: str, item_kind: str, size: str = "") -> str:
+    # The name is scraped from Bader and the item and size are typed in, so all
+    # of them are escaped like any other free text.
+    cadet_name, item_name, item_kind, size = map(_esc, (cadet_name, item_name, item_kind, size))
     size_line = f'<p style="font-size:14px;color:#555;margin:0 0 16px">Size: {size}</p>' if size else ""
     return f"""
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
@@ -221,6 +224,8 @@ def _gbp(amount: float) -> str:
 def committee_request_submitted_html(reference: str, title: str, total: float,
                                      requester_name: str) -> str:
     """To the OC when a staff member submits a new committee request."""
+    # Typed by staff or taken from a profile: escaped like any other free text.
+    reference, title, requester_name = map(_esc, (reference, title, requester_name))
     return f"""
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
       <h2 style="margin:0 0 4px">New Committee Request</h2>
@@ -241,6 +246,8 @@ def committee_request_submitted_html(reference: str, title: str, total: float,
 def committee_request_to_committee_html(reference: str, title: str, total: float,
                                         requester_name: str) -> str:
     """To the committee when the OC forwards a request for approval."""
+    # Typed by staff or taken from a profile: escaped like any other free text.
+    reference, title, requester_name = map(_esc, (reference, title, requester_name))
     return f"""
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
       <h2 style="margin:0 0 4px">Committee Purchase Request</h2>
@@ -261,6 +268,8 @@ def committee_request_to_committee_html(reference: str, title: str, total: float
 def committee_request_decision_html(reference: str, title: str, approved: bool,
                                     reason: str | None = None) -> str:
     """To the requester when the OC approves or rejects a request."""
+    # Typed by staff or taken from a profile: escaped like any other free text.
+    reference, title, reason = _esc(reference), _esc(title), _esc(reason) if reason else reason
     colour = "#2e7d32" if approved else "#c62828"
     heading = "Committee Request Approved" if approved else "Committee Request Rejected"
     if approved:
@@ -289,6 +298,8 @@ def committee_request_decision_html(reference: str, title: str, approved: bool,
 def committee_request_withdrawn_html(reference: str, title: str,
                                      requester_name: str) -> str:
     """To the OC when the requester withdraws a request."""
+    # Typed by staff or taken from a profile: escaped like any other free text.
+    reference, title, requester_name = map(_esc, (reference, title, requester_name))
     return f"""
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
       <h2 style="margin:0 0 4px">Committee Request Withdrawn</h2>
@@ -309,6 +320,9 @@ def committee_request_payment_html(reference: str, title: str, total: float,
                                    sort_code: str, account_number: str,
                                    receipt_count: int) -> str:
     """To the committee when the requester sends receipts off for payment."""
+    # Typed by staff or taken from a profile: escaped like any other free text.
+    reference, title, requester_name, account_name, sort_code, account_number = map(
+        _esc, (reference, title, requester_name, account_name, sort_code, account_number))
     receipts_line = f"{receipt_count} receipt{'s' if receipt_count != 1 else ''}"
     return f"""
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">

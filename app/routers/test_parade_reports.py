@@ -64,6 +64,7 @@ def test_staff_read_reports_without_being_on_the_list(api, report, persona):
     assert body["canManage"] is True
     assert [r["date"] for r in body["reports"]] == [WED.isoformat()]
     assert body["reports"][0]["counts"] == {"present": 1, "authorised": 1, "absent": 1}
+    assert body["reports"][0]["generatedBy"] == "staff@317atc.co.uk"
 
 
 @pytest.mark.parametrize("persona", ["snco", "nco"])
@@ -74,6 +75,9 @@ def test_a_listed_snco_or_nco_reads_reports_but_cannot_manage_them(api, db, repo
     detail = api.get(f"/parade-reports/{WED}", headers=api.as_(persona)).json()
     assert [c["state"] for c in detail["cadets"]] == ["absent", "authorised", "present"]
     assert detail["emailedTo"] is None  # who it went to is staff's business
+    # Nor who built it: a hand-built report records a staff email.
+    assert body["reports"][0]["generatedBy"] == detail["generatedBy"] == "staff"
+    assert "staff@317atc.co.uk" not in api.get("/parade-reports", headers=api.as_(persona)).text
     assert api.get("/parade-reports/settings", headers=api.as_(persona)).status_code == 403
 
 

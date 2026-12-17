@@ -233,6 +233,25 @@ def test_a_lesson_is_taught_then_passed_and_who_passed_it_is_kept(api, syllabus)
     assert mark["passed_by"] == "staff@317atc.co.uk"
 
 
+@pytest.mark.parametrize("persona", ["snco", "nco"])
+def test_ncos_see_that_a_lesson_was_passed_and_tested_but_not_the_staff_email_behind_it(api, syllabus, persona):
+    # SNCOs and NCOs are never sent anyone else's email; who signed it off is
+    # staff's business, the tracker only needs that it was.
+    lesson = syllabus["Turns at the halt"]
+    api.put(f"/cadets/{CIN}/drill/lessons/{lesson}", json={"taught": True, "passed": True}, headers=api.as_("staff"))
+    test = {"stage_id": syllabus["one"], "tested_on": date.today().isoformat(), "score": 20}
+    assert api.post(f"/cadets/{CIN}/drill/tests", json=test, headers=api.as_("staff")).status_code == 201
+
+    seen = _cadet(api, persona=persona)
+    assert seen["lessons"][str(lesson)]["passed_at"] and seen["lessons"][str(lesson)]["passed_by"] is None
+    assert seen["tests"][0]["passed"] is True and seen["tests"][0]["tested_by"] == ""
+    body = api.get("/drill/progress", headers=api.as_(persona)).text
+    assert "staff@317atc.co.uk" not in body
+
+    staff_view = _cadet(api)
+    assert staff_view["tests"][0]["tested_by"] == "staff@317atc.co.uk"
+
+
 def test_ticking_again_keeps_the_first_date(api, db, syllabus):
     lesson = syllabus["Turns at the halt"]
     url = f"/cadets/{CIN}/drill/lessons/{lesson}"
