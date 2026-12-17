@@ -203,7 +203,7 @@ def test_attachments(api):
 
 @pytest.mark.parametrize("file,detail", [
     (("x.gif", b"GIF", "image/gif"), "only PNG, JPEG, WebP or PDF"),
-    (("big.png", b"0" * (5 * 1024 * 1024 + 1), "image/png"), "under 5 MB"),
+    (("big.png", b"0" * (10 * 1024 * 1024 + 1), "image/png"), "under 10 MB"),
 ])
 def test_attachment_rejections(api, file, detail):
     plan = _create(api)

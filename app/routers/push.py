@@ -35,10 +35,10 @@ class SubscriptionBody(BaseModel):
     @field_validator("endpoint")
     @classmethod
     def _https(cls, v: str) -> str:
-        # Every real push service is https. Anything else would have us POSTing
-        # to wherever the caller liked.
-        if not v.startswith("https://"):
-            raise ValueError("endpoint must be an https URL")
+        # Only the browsers' push services: anything else would have us POSTing
+        # to wherever the caller liked, internal hosts included (core/push.py).
+        if not push.is_push_service(v):
+            raise ValueError("endpoint must be a browser push service")
         return v
 
 

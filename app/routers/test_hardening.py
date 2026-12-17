@@ -188,7 +188,7 @@ def test_an_oversized_newsletter_upload_is_refused_before_anything_is_committed(
     from routers.newsletters import MAX_PDF_BYTES
 
     res = _upload(api, "/upload-newsletter", b"%PDF" + b"0" * MAX_PDF_BYTES)
-    assert res.status_code == 400 and "25 MB" in res.json()["detail"]
+    assert res.status_code == 400 and "50 MB" in res.json()["detail"]
     assert github.commits == []
 
 
@@ -200,3 +200,13 @@ def test_a_newsletter_at_the_cap_is_accepted(api, github):
 
     github.files[GITHUB_REPO] = {NEWSLETTER_JSON_PATH: json.dumps([]).encode()}
     assert _upload(api, "/upload-newsletter", b"x" * MAX_PDF_BYTES).status_code == 200
+
+
+def test_a_newsletter_just_over_the_old_25mb_cap_is_accepted(api, github):
+    # A newsletter heavy with photos can pass 25 MB; the cap is now 50 MB.
+    import json
+
+    from core.config import GITHUB_REPO, NEWSLETTER_JSON_PATH
+
+    github.files[GITHUB_REPO] = {NEWSLETTER_JSON_PATH: json.dumps([]).encode()}
+    assert _upload(api, "/upload-newsletter", b"x" * (25 * 1024 * 1024 + 1)).status_code == 200

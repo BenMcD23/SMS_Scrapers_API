@@ -44,11 +44,15 @@ def _counts(report: ParadeReport) -> dict:
     return counts
 
 
-def _summary(report: ParadeReport) -> dict:
+def _summary(report: ParadeReport, is_staff: bool) -> dict:
+    # A report built by hand records the staff member's email. NCOs on the list
+    # read these too and are never sent anyone else's, so they only learn that
+    # staff built it; the page only tells "schedule" apart from the rest.
+    by = report.generated_by
     return {
         "date": report.parade_date.isoformat(),
         "generatedAt": report.generated_at.isoformat(),
-        "generatedBy": report.generated_by,
+        "generatedBy": by if is_staff or by == "schedule" else "staff",
         "emailedAt": report.emailed_at.isoformat() if report.emailed_at else None,
         "counts": _counts(report),
     }
@@ -56,7 +60,7 @@ def _summary(report: ParadeReport) -> dict:
 
 def _detail(report: ParadeReport, can_manage: bool) -> dict:
     return {
-        **_summary(report),
+        **_summary(report, can_manage),
         # Who it went to is for staff managing the list, not every reader.
         "emailedTo": (report.emailed_to or []) if can_manage else None,
         "cadets": [pr.entry_json(e) for e in report.entries],
@@ -187,7 +191,7 @@ def list_reports(db: Session = Depends(get_db), idinfo: dict = Depends(require_s
     if role != "staff" and not _is_recipient(db, idinfo["email"]):
         return {"canManage": False, "onList": False, "reports": []}
     reports = db.query(ParadeReport).order_by(ParadeReport.parade_date.desc()).all()
-    return {"canManage": role == "staff", "onList": True, "reports": [_summary(r) for r in reports]}
+    return {"canManage": role == "staff", "onList": True, "reports": [_summary(r, role == "staff") for r in reports]}
 
 
 @router.get("/parade-reports/{night}")

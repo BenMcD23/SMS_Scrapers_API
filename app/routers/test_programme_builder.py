@@ -571,7 +571,7 @@ def test_a_website_failure_publishes_nothing(api, db, roster, github, monkeypatc
 def test_publishing_only_the_record_never_touches_github_and_can_tell_everyone(api, roster, github, pushes, db):
     from database.models import PushSubscription
 
-    db.add(PushSubscription(endpoint="https://push.example/nco", p256dh="k", auth="a", email="nco@317atc.co.uk",
+    db.add(PushSubscription(endpoint="https://fcm.googleapis.com/fcm/send/nco", p256dh="k", auth="a", email="nco@317atc.co.uk",
                             topics=["programme"], created_at=datetime.now()))
     db.commit()
     night = new_month(api)["nights"][0]["id"]
@@ -580,7 +580,7 @@ def test_publishing_only_the_record_never_touches_github_and_can_tell_everyone(a
                    json={"website": False, "record": True, "notify": True})
     assert res.status_code == 200 and "website" not in res.json()
     assert github.commits == []
-    [sent] = pushes.to("https://push.example/nco")
+    [sent] = pushes.to("https://fcm.googleapis.com/fcm/send/nco")
     assert sent["title"] == "The December programme is out" and sent["url"] == "/programme/2026-12"
 
 
@@ -841,12 +841,12 @@ def test_open_threads_come_first_and_counts_show_on_the_month_list(api, roster):
 def test_a_mention_also_pushes_to_the_persons_phone(api, db, roster, pushes):
     from database.models import PushSubscription
 
-    db.add(PushSubscription(endpoint="https://push.example/sue", p256dh="k", auth="a", email="staff2@317atc.co.uk",
+    db.add(PushSubscription(endpoint="https://fcm.googleapis.com/fcm/send/sue", p256dh="k", auth="a", email="staff2@317atc.co.uk",
                             topics=["programme"], created_at=datetime.now()))
     db.commit()
     new_month(api)
     root = _comment(api, "nco", f"{mention('Sue', 'staff:3001')} can you check the rooms?")["comments"][0]
-    [sent] = pushes.to("https://push.example/sue")
+    [sent] = pushes.to("https://fcm.googleapis.com/fcm/send/sue")
     assert sent["title"] == "Cpl Nina Corporal mentioned you on the December 2026 programme"
     assert sent["body"] == "@Sue can you check the rooms?"
     assert sent["url"] == f"/programme/{MONTH}?comment={root['id']}"

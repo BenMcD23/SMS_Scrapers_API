@@ -94,7 +94,7 @@ def test_signature_round_trip_and_replace(api, db):
 @pytest.mark.parametrize("name,data,mime,detail", [
     ("s.gif", b"GIF89a", "image/gif", "PNG or JPEG"),
     ("s.svg", b"<svg/>", "image/svg+xml", "PNG or JPEG"),
-    ("s.png", b"0" * (2 * 1024 * 1024 + 1), "image/png", "2 MB"),
+    ("s.png", b"0" * (5 * 1024 * 1024 + 1), "image/png", "5 MB"),
 ])
 def test_signature_rejections(api, name, data, mime, detail):
     res = api.post("/save-signature", files={"file": (name, data, mime)}, headers=NCO)

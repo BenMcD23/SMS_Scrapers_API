@@ -13,13 +13,13 @@ from scripts.gen_vapid_keys import generate
 
 
 def add_device(db, name, email, topics):
-    db.add(PushSubscription(endpoint=f"https://push.example/{name}", email=email, p256dh="k", auth="a",
+    db.add(PushSubscription(endpoint=f"https://fcm.googleapis.com/fcm/send/{name}", email=email, p256dh="k", auth="a",
                             topics=topics, created_at=datetime.now()))
     db.commit()
 
 
 def to(pushes, name):
-    return pushes.to(f"https://push.example/{name}")
+    return pushes.to(f"https://fcm.googleapis.com/fcm/send/{name}")
 
 
 def test_nothing_is_sent_while_push_is_switched_off(db, auth, monkeypatch):
@@ -50,7 +50,7 @@ def test_someone_who_left_the_staff_group_stops_getting_staff_alerts(db, auth, p
     add_device(db, "gone", "left@317atc.co.uk", ["orders"])
     add_device(db, "staff", "staff@317atc.co.uk", ["orders"])
     assert push.notify("orders", "t", "b") == 1
-    assert [m["endpoint"] for m in pushes.sent] == ["https://push.example/staff"]
+    assert [m["endpoint"] for m in pushes.sent] == ["https://fcm.googleapis.com/fcm/send/staff"]
 
 
 def test_emails_narrow_it_to_those_people_case_insensitively(db, auth, pushes):
@@ -74,17 +74,17 @@ def test_an_unknown_topic_sends_nothing(db, auth, pushes):
 def test_a_device_the_push_service_says_is_gone_is_removed(db, auth, pushes, status):
     add_device(db, "gone", "staff@317atc.co.uk", ["orders"])
     add_device(db, "fine", "staff2@317atc.co.uk", ["orders"])
-    pushes.fail["https://push.example/gone"] = status
+    pushes.fail["https://fcm.googleapis.com/fcm/send/gone"] = status
     assert push.notify("orders", "t", "b") == 1
     db.expire_all()
-    assert [s.endpoint for s in db.query(PushSubscription).all()] == ["https://push.example/fine"]
+    assert [s.endpoint for s in db.query(PushSubscription).all()] == ["https://fcm.googleapis.com/fcm/send/fine"]
 
 
 @pytest.mark.parametrize("failure", [500, 429, TimeoutError("slow"), ValueError("bad key")])
 def test_any_other_failure_keeps_the_device_and_carries_on_to_the_next(db, auth, pushes, failure):
     add_device(db, "flaky", "staff@317atc.co.uk", ["orders"])
     add_device(db, "fine", "staff2@317atc.co.uk", ["orders"])
-    pushes.fail["https://push.example/flaky"] = failure
+    pushes.fail["https://fcm.googleapis.com/fcm/send/flaky"] = failure
     assert push.notify("orders", "t", "b") == 1
     db.expire_all()
     assert db.query(PushSubscription).count() == 2
@@ -129,10 +129,10 @@ def test_generated_keys_sign_a_real_push_request(monkeypatch):
             posted.update(url=url, data=data, headers=headers)
             return type("R", (), {"status_code": 201, "text": "", "headers": {}})()
 
-    webpush({"endpoint": "https://push.example/real", "keys": {"p256dh": b64url(browser), "auth": b64url(b"0" * 16)}},
+    webpush({"endpoint": "https://fcm.googleapis.com/fcm/send/real", "keys": {"p256dh": b64url(browser), "auth": b64url(b"0" * 16)}},
             data='{"title": "x"}', vapid_private_key=private, vapid_claims={"sub": "mailto:a@b.c"},
             requests_session=Session())
-    assert posted["url"] == "https://push.example/real"
+    assert posted["url"] == "https://fcm.googleapis.com/fcm/send/real"
     assert posted["headers"]["authorization"].startswith("vapid t=") and public in posted["headers"]["authorization"]
     assert b'"title"' not in posted["data"]  # encrypted, not sent in the clear
 
@@ -159,3 +159,16 @@ def test_topics_for_each_role():
     assert push.topics_for_role("staff") == list(push.TOPICS)
     assert push.topics_for_role("nco") == push.topics_for_role("snco") == ["my_session_plans", "programme"]
     assert push.topics_for_role(None) == [] and push.topics_for_role("cadet") == []
+
+
+
+def test_a_saved_endpoint_that_isnt_a_push_service_is_never_sent_to_and_is_removed(db, auth, pushes):
+    # Saved before endpoints were checked: skip it rather than POST to it.
+    db.add(PushSubscription(endpoint="https://192.168.1.10/push", email="staff@317atc.co.uk", p256dh="k",
+                            auth="a", topics=["orders"], created_at=datetime.now()))
+    db.commit()
+    add_device(db, "fine", "staff2@317atc.co.uk", ["orders"])
+    assert push.notify("orders", "t", "b") == 1
+    assert [m["endpoint"] for m in pushes.sent] == ["https://fcm.googleapis.com/fcm/send/fine"]
+    db.expire_all()
+    assert [s.endpoint for s in db.query(PushSubscription).all()] == ["https://fcm.googleapis.com/fcm/send/fine"]

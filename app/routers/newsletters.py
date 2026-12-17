@@ -15,19 +15,19 @@ from core.security import require_staff
 
 router = APIRouter()
 
-MAX_PDF_BYTES = 25 * 1024 * 1024
+MAX_PDF_BYTES = 50 * 1024 * 1024
 
 
 async def _read_pdf(file: UploadFile) -> bytes:
     """Read an uploaded newsletter PDF, refusing anything over MAX_PDF_BYTES.
 
-    The other upload paths cap their payloads (2 MB signatures, 5 MB receipts);
+    The other upload paths cap their payloads (5 MB signatures, 10 MB receipts);
     these commit the bytes straight into a GitHub repo, so they need a ceiling
-    too. 25 MB is comfortably above a real newsletter.
+    too. 50 MB is comfortably above a real newsletter.
     """
     data = await file.read(MAX_PDF_BYTES + 1)
     if len(data) > MAX_PDF_BYTES:
-        raise HTTPException(status_code=400, detail="Newsletter PDF must be under 25 MB")
+        raise HTTPException(status_code=400, detail="Newsletter PDF must be under 50 MB")
     return data
 
 

@@ -311,7 +311,7 @@ def test_only_the_requester_manages_receipts(api):
 @pytest.mark.parametrize("file,detail", [
     (("r.gif", b"GIF89a", "image/gif"), "only PNG, JPEG or PDF"),
     (("r.exe", b"MZ", "application/octet-stream"), "only PNG, JPEG or PDF"),
-    (("big.pdf", b"0" * (5 * 1024 * 1024 + 1), "application/pdf"), "under 5 MB"),
+    (("big.pdf", b"0" * (10 * 1024 * 1024 + 1), "application/pdf"), "under 10 MB"),
 ])
 def test_receipt_type_and_size_limits(api, file, detail):
     rid = _create(api).json()["id"]
@@ -329,10 +329,10 @@ def test_a_bad_file_in_a_batch_saves_none_of_it(api):
     assert api.get(f"/committee-requests/{rid}", headers=STAFF).json()["receipts"] == []
 
 
-def test_receipt_exactly_5mb_is_allowed(api):
+def test_receipt_exactly_10mb_is_allowed(api):
     rid = _create(api).json()["id"]
     _to_approved(api, rid)
-    files = [("files", ("edge.pdf", b"0" * (5 * 1024 * 1024), "application/pdf"))]
+    files = [("files", ("edge.pdf", b"0" * (10 * 1024 * 1024), "application/pdf"))]
     assert _upload(api, rid, files=files).status_code == 200
 
 
