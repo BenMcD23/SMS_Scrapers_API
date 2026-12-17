@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from core import drill
 from core.db import get_db
-from core.security import require_staff, require_staff_or_nco, require_staff_or_snco
+from core.security import get_user_role, require_staff, require_staff_or_nco, require_staff_or_snco
 from database.models import Cadet, CadetDrillLesson, CadetDrillTest, DrillLesson, DrillStage
 
 router = APIRouter()
@@ -119,7 +119,10 @@ def get_syllabus(db: Session = Depends(get_db), idinfo: dict = Depends(require_s
 @router.get("/drill/progress")
 def get_progress(db: Session = Depends(get_db), idinfo: dict = Depends(require_staff_or_nco)):
     """Every cadet's drill: each lesson's state, their test attempts, and where
-    they are (core/drill.py). Names, ranks and flights only; nothing personal."""
+    they are (core/drill.py). Names, ranks and flights only; nothing personal.
+    Who passed a lesson or ran a test is a staff email, so only staff see it:
+    SNCOs and NCOs are never sent anyone else's (the same rule as comments)."""
+    show_who = get_user_role(idinfo["email"]) == "staff"
     stages = _stages(db)
     plan = [drill.Stage(s.id, tuple(lesson.id for lesson in s.lessons), s.test_name is not None) for s in stages]
     marks: dict[int, list[CadetDrillLesson]] = {}
@@ -145,18 +148,18 @@ def get_progress(db: Session = Depends(get_db), idinfo: dict = Depends(require_s
                 str(m.lesson_id): {
                     "taught_at": m.taught_at.isoformat() if m.taught_at else None,
                     "passed_at": m.passed_at.isoformat() if m.passed_at else None,
-                    "passed_by": m.passed_by,
+                    "passed_by": m.passed_by if show_who else None,
                 }
                 for m in mine
             },
-            "tests": [_test_dict(t) for t in attempts],
+            "tests": [_test_dict(t, show_who) for t in attempts],
             **progress,
             "stages": {str(k): v for k, v in progress["stages"].items()},
         })
     return {"stages": [_stage_dict(s) for s in stages], "cadets": cadets}
 
 
-def _test_dict(t: CadetDrillTest) -> dict:
+def _test_dict(t: CadetDrillTest, show_who: bool = True) -> dict:
     return {
         "id": t.id,
         "stage_id": t.stage_id,
@@ -164,7 +167,7 @@ def _test_dict(t: CadetDrillTest) -> dict:
         "score": t.score,
         "passed": t.passed,
         "notes": t.notes,
-        "tested_by": t.tested_by,
+        "tested_by": t.tested_by if show_who else "",
     }
 
 

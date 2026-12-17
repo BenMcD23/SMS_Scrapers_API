@@ -429,7 +429,9 @@ def upload_receipts(
     for f in files:
         if f.content_type not in RECEIPT_TYPES:
             raise HTTPException(status_code=400, detail=f"{f.filename}: only PNG, JPEG or PDF receipts are accepted")
-        content = f.file.read()
+        # One byte past the limit is enough to refuse it, without holding a
+        # huge upload in memory first.
+        content = f.file.read(MAX_RECEIPT_BYTES + 1)
         if len(content) > MAX_RECEIPT_BYTES:
             raise HTTPException(status_code=400, detail=f"{f.filename}: each receipt must be under 5 MB")
         db.add(CommitteeRequestReceipt(
