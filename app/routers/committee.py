@@ -36,7 +36,7 @@ from form_generators.committee_request_pdf import build_committee_request_pdf
 router = APIRouter()
 
 RECEIPT_TYPES = ("image/png", "image/jpeg", "application/pdf")
-MAX_RECEIPT_BYTES = 5 * 1024 * 1024
+MAX_RECEIPT_BYTES = 10 * 1024 * 1024
 
 
 # ── request/response models ──────────────────────────────────────────────────
@@ -433,7 +433,7 @@ def upload_receipts(
         # huge upload in memory first.
         content = f.file.read(MAX_RECEIPT_BYTES + 1)
         if len(content) > MAX_RECEIPT_BYTES:
-            raise HTTPException(status_code=400, detail=f"{f.filename}: each receipt must be under 5 MB")
+            raise HTTPException(status_code=400, detail=f"{f.filename}: each receipt must be under 10 MB")
         db.add(CommitteeRequestReceipt(
             request_id=r.id, filename=f.filename or "receipt",
             mime_type=f.content_type, data=content,

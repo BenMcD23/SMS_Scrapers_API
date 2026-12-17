@@ -75,3 +75,18 @@ def test_an_oversized_upload_is_refused_without_reading_all_of_it(api, biggest_r
 def test_a_file_exactly_at_the_limit_is_still_accepted(api, monkeypatch, kind):
     limit, upload = CASES[kind]
     assert upload(api, b"x" * limit, monkeypatch).status_code == 200
+
+
+# What each limit was before it was relaxed. A real phone photo of a receipt or
+# a scanned signature can land between the two, and used to be refused.
+OLD_LIMITS = {
+    "signature": 2 * 1024 * 1024,
+    "session plan attachment": 5 * 1024 * 1024,
+    "committee receipt": 5 * 1024 * 1024,
+}
+
+
+@pytest.mark.parametrize("kind", CASES)
+def test_a_file_just_over_the_old_limit_is_now_accepted(api, monkeypatch, kind):
+    _, upload = CASES[kind]
+    assert upload(api, b"x" * (OLD_LIMITS[kind] + 1), monkeypatch).status_code == 200
