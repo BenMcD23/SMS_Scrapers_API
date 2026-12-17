@@ -152,9 +152,9 @@ CORS_ORIGINS = [
 ]
 if os.getenv("CORS_ALLOW_LOCALHOST", "").lower() == "true":
     CORS_ORIGINS += ["http://localhost:3000", "http://localhost:5173"]
-# Vercel preview deploys of the SMS site. Anchored to this project's slug — an
-# unanchored pattern would also match attacker-registered *.vercel.app hosts.
-CORS_ORIGIN_REGEX = os.getenv("CORS_ORIGIN_REGEX", r"^https://317-sms-site-[a-z0-9-]+\.vercel\.app$")
+# Extra origins by pattern. None by default: Vercel preview deploys are no
+# longer used, and a *.vercel.app pattern matches hosts anyone can register.
+CORS_ORIGIN_REGEX = os.getenv("CORS_ORIGIN_REGEX") or None
 
 # Whether this process runs the background scheduler (cleanups, parade-night
 # texts, scheduled scrapers, backups). Exactly one process may have it on.

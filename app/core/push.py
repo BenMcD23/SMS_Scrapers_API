@@ -16,6 +16,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from pywebpush import WebPushException, webpush
 
@@ -34,6 +35,26 @@ EVERYONE = ("staff", "snco", "nco")
 # order" turning up a week later.
 TTL_S = 24 * 60 * 60
 SEND_TIMEOUT_S = 10
+
+# The push services browsers actually use: Chrome, Android and Samsung (FCM),
+# Firefox (Mozilla), Safari and iOS (Apple), Edge (Windows). An endpoint is a
+# URL the browser hands us and we then POST to, so anything else would let a
+# signed-in NCO point the API at a server on the home network or in the cluster.
+PUSH_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"}
+PUSH_HOST_SUFFIXES = (".notify.windows.com",)
+
+
+def is_push_service(endpoint: str) -> bool:
+    """Whether ``endpoint`` is an https URL on a known push service's host."""
+    try:
+        url = urlsplit(endpoint)
+        port = url.port
+    except ValueError:
+        return False
+    host = (url.hostname or "").lower()
+    if url.scheme != "https" or url.username or url.password or port not in (None, 443):
+        return False
+    return host in PUSH_HOSTS or any(host.endswith(s) and len(host) > len(s) for s in PUSH_HOST_SUFFIXES)
 
 
 @dataclass(frozen=True)
@@ -66,7 +87,13 @@ def topics_for_role(role: str | None) -> list[str]:
 
 def _deliver(db, sub: PushSubscription, payload: str) -> bool:
     """Send one message. A subscription the push service says is gone (the app
-    was uninstalled, or permission withdrawn) is deleted so we stop trying."""
+    was uninstalled, or permission withdrawn) is deleted so we stop trying.
+    So is one that isn't a push service at all: saved before the check existed,
+    and never sent to."""
+    if not is_push_service(sub.endpoint):
+        logger.warning("push: subscription %s for %s isn't a push service, removing it", sub.id, sub.email)
+        db.delete(sub)
+        return False
     try:
         webpush(
             subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},

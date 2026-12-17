@@ -10,7 +10,7 @@ KEYS = {"p256dh": "BPubKey", "auth": "authsecret"}
 
 
 def endpoint(name: str) -> str:
-    return f"https://push.example/{name}"
+    return f"https://fcm.googleapis.com/fcm/send/{name}"
 
 
 def subscribe(api, persona, name, topics):
@@ -111,7 +111,7 @@ def test_an_unknown_topic_is_a_400(api, pushes):
 
 
 @pytest.mark.parametrize("body", [
-    {"endpoint": "http://push.example/plain", "keys": KEYS, "topics": []},  # must be https
+    {"endpoint": "http://fcm.googleapis.com/fcm/send/plain", "keys": KEYS, "topics": []},  # must be https
     {"endpoint": "file:///etc/passwd", "keys": KEYS, "topics": []},
     {"endpoint": endpoint("p"), "topics": []},  # no keys
     {"endpoint": endpoint("p"), "keys": {"p256dh": "", "auth": "a"}, "topics": []},
@@ -272,3 +272,35 @@ def test_session_plan_review_round_trip_notifies_the_right_people(api, pushes, m
     assert [m["title"] for m in pushes.to(endpoint("reviewer"))] == ["Session plan to review",
                                                                     "Session plan resubmitted"]
     assert pushes.to(endpoint("bystander")) == []  # another NCO's plan is none of theirs
+
+
+@pytest.mark.parametrize("url", [
+    "https://192.168.1.10/push",  # the home network
+    "https://10.43.0.1/push",  # the cluster
+    "https://kubernetes.default.svc/api",
+    "https://localhost/push",
+    "https://evil.example/fcm/send/x",
+    "https://fcm.googleapis.com.evil.example/x",  # a look-alike host
+    "https://fcm.googleapis.com@10.0.0.1/x",  # credentials trick: really 10.0.0.1
+    "https://fcm.googleapis.com:8443/x",  # an odd port
+    "https://notify.windows.com/x",  # only its subdomains are WNS
+])
+def test_an_endpoint_that_isnt_a_browser_push_service_is_refused(api, db, pushes, url):
+    # The API POSTs to whatever endpoint it's given, so an NCO could otherwise
+    # aim it at a server on the home network or in the cluster.
+    res = api.put("/push/subscriptions", headers=api.as_("nco"),
+                  json={"endpoint": url, "keys": KEYS, "topics": []})
+    assert res.status_code == 422
+    assert db.query(PushSubscription).count() == 0
+
+
+@pytest.mark.parametrize("url", [
+    "https://fcm.googleapis.com/fcm/send/abc",
+    "https://updates.push.services.mozilla.com/wpush/v2/abc",
+    "https://web.push.apple.com/QGabc",
+    "https://wns2-par02p.notify.windows.com/w/?token=abc",
+])
+def test_each_browsers_push_service_is_accepted(api, pushes, url):
+    res = api.put("/push/subscriptions", headers=api.as_("nco"),
+                  json={"endpoint": url, "keys": KEYS, "topics": []})
+    assert res.status_code == 200
