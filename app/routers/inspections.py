@@ -4,14 +4,16 @@ per-cadet inspection history with score/attendance trends plus an optional
 AI analysis of recurring uniform faults."""
 
 import io
+import json
 from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
+from core.comment_text import group_spellings, normalise
 from core.db import get_db
 from core.llm import generate
 from core.security import require_staff, require_staff_or_snco
@@ -224,23 +226,10 @@ def submit_inspection(
     return {"id": sheet.id, "awol": incoming_awol, "flight_scores": flight_scores}
 
 
-@router.get("/inspections/comments")
-def comment_suggestions(
-    # Only that order of dress's comments: an MTP night shouldn't offer Blues
-    # faults like "Jumper fluffy". Sheets from before MTP count as Blues.
-    uniform: Literal["blues", "mtp"] = "blues",
-    db: Session = Depends(get_db),
-    idinfo: dict = Depends(require_staff_or_snco),
-):
-    """Every comment ever left on a submitted sheet, for the marking sheet's
-    quick-pick list: one entry per region, type and text (case and surrounding
-    spaces ignored, the most used spelling shown), most used first.
-
-    Read from the sheets rather than kept in a table of its own, so every
-    comment already given is in it and each new one joins when its sheet is
-    submitted. No cadet is named, so SNCOs marking the sheet can have it."""
-    # ponytail: scans every sheet per call; a few sheets a week, fine for years.
-    counts: dict[tuple, dict[str, int]] = {}
+def _comment_counts(db: Session, uniform: str) -> dict[tuple[str, str], dict[str, int]]:
+    """How often each text was used, per region and type, on that uniform's
+    sheets. Sheets from before MTP count as Blues."""
+    counts: dict[tuple[str, str], dict[str, int]] = {}
     for (data,) in db.query(InspectionSheet.data).all():
         data = data or {}
         if data.get("uniform", "blues") != uniform:
@@ -250,15 +239,212 @@ def comment_suggestions(
                 text = (c.get("text") or "").strip()
                 if not text or not c.get("region"):
                     continue
-                spellings = counts.setdefault((c["region"], c.get("type"), text.casefold()), {})
+                spellings = counts.setdefault((c["region"], c.get("type")), {})
                 spellings[text] = spellings.get(text, 0) + 1
+    return counts
+
+
+@router.get("/inspections/comments")
+def comment_suggestions(
+    # Only that order of dress's comments: an MTP night shouldn't offer Blues
+    # faults like "Jumper fluffy". Sheets from before MTP count as Blues.
+    uniform: Literal["blues", "mtp"] = "blues",
+    db: Session = Depends(get_db),
+    idinfo: dict = Depends(require_staff_or_snco),
+):
+    """Every comment ever left on a submitted sheet, for the marking sheet's
+    quick-pick list: one entry per region, type and comment, the most used
+    spelling shown, most used first. Spellings that differ only in case,
+    punctuation, word order or a typo are one entry (``core.comment_text``).
+
+    Read from the sheets rather than kept in a table of its own, so every
+    comment already given is in it and each new one joins when its sheet is
+    submitted. No cadet is named, so SNCOs marking the sheet can have it."""
+    # ponytail: scans every sheet per call; a few sheets a week, fine for years.
     out = [
-        {"region": region, "type": kind,
-         "text": max(spellings, key=spellings.get), "count": sum(spellings.values())}
-        for (region, kind, _), spellings in counts.items()
+        {"region": region, "type": kind, "text": g["text"], "count": g["count"]}
+        for (region, kind), spellings in _comment_counts(db, uniform).items()
+        for g in group_spellings(spellings)
     ]
     out.sort(key=lambda s: (-s["count"], s["text"].casefold()))
     return out
+
+
+# ── Tidying the comment list ──────────────────────────────────────────────────
+
+TIDY_SYSTEM_PROMPT = (
+    "You tidy the list of comments an air cadet uniform inspector picks from. "
+    "You group comments that record the same thing in different words. You "
+    "never group comments that mean different things, and you answer with JSON only."
+)
+
+TIDY_PROMPT_TEMPLATE = """These are comments inspectors have left on cadets' uniforms, \
+each with an id, the part of the uniform and whether it is a fault or a positive.
+
+{items}
+
+Group comments that say the same thing in different words, such as \
+"Beret not shaped" and "Beret badly shaped", or "Shoes not polished" and \
+"Shoes unpolished". Only group comments with the same part and the same type. \
+Leave a comment out if nothing else means the same; most will be left out. \
+Comments that differ in substance ("Shoes dull" and "Shoes dirty", \
+"Tie missing" and "Tie loose") are NOT the same.
+
+For each group pick the clearest wording already in the group as "into".
+
+Answer with JSON only, in this shape:
+{{"groups": [{{"ids": [3, 7], "into": 3}}]}}
+If nothing should be grouped, answer {{"groups": []}}."""
+
+
+class TidyRequest(BaseModel):
+    uniform: Literal["blues", "mtp"] = "blues"
+    # The rules run every time and are instant; the AI is asked only when the
+    # staff member wants more, since it takes ~15s and spends quota.
+    ai: bool = False
+
+
+def _parse_ai_groups(reply: str) -> list[dict]:
+    start, end = reply.find("{"), reply.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("no JSON in the reply")
+    groups = json.loads(reply[start:end + 1]).get("groups")
+    if not isinstance(groups, list):
+        raise ValueError("no groups in the reply")
+    return groups
+
+
+@router.post("/inspections/comments/tidy")
+def suggest_comment_merges(  # sync on purpose — the slow AI call runs in the threadpool
+    body: TidyRequest,
+    db: Session = Depends(get_db),
+    idinfo: dict = Depends(require_staff),
+):
+    """Suggested merges for the quick-pick list, for a staff member to review.
+    Nothing is changed here; ``/inspections/comments/merge`` applies them.
+
+    Each suggestion is ``{region, type, into, merge, count, source}``: replace
+    every text in ``merge`` with ``into``. ``source`` is ``"rules"`` for the
+    spellings the list already shows as one entry (merging them makes the saved
+    sheets and the cadet histories agree too) and ``"ai"`` for different words
+    meaning the same thing. If the AI fails the rules' suggestions still come
+    back, with ``ai_error`` saying why, so the button never comes back empty
+    because a provider is down."""
+    counts = _comment_counts(db, body.uniform)
+    groups = {key: group_spellings(spellings) for key, spellings in counts.items()}
+
+    def suggestion(region, kind, members, source):
+        spellings = [t for g in members for t in g["spellings"]]
+        into = members[0]["text"]
+        return {"region": region, "type": kind, "into": into,
+                "merge": [t for t in spellings if t != into],
+                "count": sum(g["count"] for g in members), "source": source}
+
+    model, ai_error = None, None
+    ai_merged: list[tuple[tuple[str, str], list[dict]]] = []
+    if body.ai:
+        # One line per comment the list shows; ids so the reply can't misquote one.
+        items = [(key, g) for key, gs in sorted(groups.items(), key=lambda kv: (kv[0][0], str(kv[0][1])))
+                 for g in gs]
+        if len(items) > 1:
+            listing = "\n".join(f"{i}. [{key[0]} · {key[1]}] {g['text']}" for i, (key, g) in enumerate(items))
+            try:
+                reply, model = generate(TIDY_PROMPT_TEMPLATE.format(items=listing), TIDY_SYSTEM_PROMPT,
+                                        temperature=0.1, max_tokens=8000, groq_max_tokens=3000)
+                used: set[int] = set()
+                for raw in _parse_ai_groups(reply):
+                    ids = raw.get("ids") if isinstance(raw, dict) else None
+                    if not isinstance(ids, list):
+                        continue
+                    # Only real, unused ids, one region and type: a reply that
+                    # strays is ignored rather than trusted.
+                    ids = list(dict.fromkeys(i for i in ids if isinstance(i, int) and 0 <= i < len(items)))
+                    if len(ids) < 2 or used & set(ids) or len({items[i][0] for i in ids}) != 1:
+                        continue
+                    used |= set(ids)
+                    into = raw.get("into") if raw.get("into") in ids else None
+                    # The chosen wording leads; otherwise the most used does.
+                    members = sorted((items[i][1] for i in ids), key=lambda g: (-g["count"], g["text"].casefold()))
+                    if into is not None:
+                        members.remove(items[into][1])
+                        members.insert(0, items[into][1])
+                    ai_merged.append((items[ids[0]][0], members))
+            except RuntimeError as e:
+                ai_error, model = str(e), None
+            except (ValueError, AttributeError) as e:
+                ai_error = f"The AI's answer couldn't be read ({e}); showing the typo fixes only."
+
+    in_ai = {id(g) for _, members in ai_merged for g in members}
+    out = [suggestion(key[0], key[1], members, "ai") for key, members in ai_merged]
+    out += [suggestion(key[0], key[1], [g], "rules")
+            for key, gs in groups.items() for g in gs
+            if len(g["spellings"]) > 1 and id(g) not in in_ai]
+    out.sort(key=lambda s: (s["source"] != "ai", -s["count"], s["region"], s["into"].casefold()))
+    return {"suggestions": out, "model": model, "ai_error": ai_error}
+
+
+class CommentMerge(BaseModel):
+    region: str = Field(min_length=1)
+    type: Literal["fault", "positive"]
+    into: str
+    merge: list[str] = Field(min_length=1)
+
+    @field_validator("into")
+    @classmethod
+    def _into_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Give the wording to keep")
+        return v.strip()
+
+
+class MergeRequest(BaseModel):
+    uniform: Literal["blues", "mtp"] = "blues"
+    merges: list[CommentMerge] = Field(min_length=1, max_length=500)
+
+
+@router.post("/inspections/comments/merge")
+def merge_comments(
+    body: MergeRequest,
+    db: Session = Depends(get_db),
+    idinfo: dict = Depends(require_staff),
+):
+    """Rewrite comments on that uniform's saved sheets: every comment of the
+    region and type whose text is one in ``merge`` (case, punctuation and
+    spacing ignored) becomes ``into``. The quick-pick list and the cadet
+    histories then count them as one. Returns how many comments changed on how
+    many sheets; zero is not an error (another phone may have merged first)."""
+    target: dict[tuple[str, str, str], str] = {}
+    for m in body.merges:
+        for text in [m.into, *m.merge]:
+            key = (m.region, m.type, normalise(text))
+            if not key[2]:
+                continue
+            if target.get(key, m.into) != m.into:
+                raise HTTPException(400, f'"{text.strip()}" is in two merges with different wordings')
+            target[key] = m.into
+
+    changed, sheets = 0, 0
+    for sheet in db.query(InspectionSheet).all():
+        data = sheet.data or {}
+        if data.get("uniform", "blues") != body.uniform:
+            continue
+        touched = False
+        marks = []
+        for mark in data.get("marks", []):
+            comments = []
+            for c in mark.get("comments") or []:
+                into = target.get((c.get("region"), c.get("type"), normalise(c.get("text"))))
+                if into is not None and c.get("text") != into:
+                    c = {**c, "text": into}
+                    changed += 1
+                    touched = True
+                comments.append(c)
+            marks.append({**mark, "comments": comments} if mark.get("comments") is not None else mark)
+        if touched:
+            sheet.data = {**data, "marks": marks}  # a new dict so SQLAlchemy sees the change
+            sheets += 1
+    db.commit()
+    return {"changed": changed, "sheets": sheets}
 
 
 # ── History & trends ──────────────────────────────────────────────────────────
@@ -650,7 +836,7 @@ def analyse_cadet(  # sync on purpose — the slow AI call runs in the threadpoo
         scores.append(str(mark.get("score")) if mark.get("score") is not None else "?")
         faults, positives = _split_comments(mark.get("comments") or [])
         for f in faults:
-            key = (f["region"] or "General", (f["text"] or "").strip().lower())
+            key = (f["region"] or "General", normalise(f["text"]))
             fault_counts[key] = fault_counts.get(key, 0) + 1
         for p in positives:
             positive_notes.append(f"{p['region']}: {p['text']}")

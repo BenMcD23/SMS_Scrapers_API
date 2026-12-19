@@ -720,12 +720,16 @@ def seed_issuance_history(client, headers: dict, db, now: datetime) -> None:
 INSPECTION_NIGHTS = 8
 # Each flight gets a pattern for the inspection audit to find: B's shoes are a
 # persistent fault that gets worse, A's berets get better, C's hair is spread
-# thin. The texts vary on purpose, as real inspectors' do, so the AI has
-# variants to merge.
+# thin. The texts vary on purpose, as real inspectors' do: typos and stray
+# punctuation the quick-pick list folds together by itself, and different
+# wordings of the same fault for the sheet's "Tidy up" (and the audit's AI)
+# to merge.
 INSPECTION_PATTERNS = {
-    "A": ("Beret / Headdress", ["badge not over left eye", "beret not shaped", "Beret badge off centre"],
+    "A": ("Beret / Headdress", ["badge not over left eye", "beret not shaped", "Beret badge off centre",
+                                "Beret not shapped", "Beret badly shaped."],
           lambda night: 0.6 if night < INSPECTION_NIGHTS // 2 else 0.1),
-    "B": ("Shoes", ["not bulled", "dull toecaps", "shoes need polishing", "Scuffed heels"],
+    "B": ("Shoes", ["not bulled", "dull toecaps", "shoes need polishing", "Scuffed heels",
+                     "scuffed heals"],
           lambda night: 0.3 if night < INSPECTION_NIGHTS // 2 else 0.6),
     "C": ("Hair / Face", ["hair over collar", "hair not in a bun", "loose hair"], lambda night: 0.25),
 }

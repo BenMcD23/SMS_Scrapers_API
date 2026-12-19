@@ -1,6 +1,7 @@
 """Inspection sheets: submission/merging, AWOL detection, scoring, history
 rankings, per-date browsing, PDF export and the AI analysis."""
 
+import json
 from datetime import datetime, timedelta
 
 import pytest
@@ -55,6 +56,8 @@ def test_staff_and_snco_only(api, method, path):
 @pytest.mark.parametrize("method,path", [
     ("get", "/inspections/history"), ("get", "/inspections/sheets"), ("get", "/inspections/sheets/1"),
     ("delete", "/inspections/sheets/1"), ("get", "/inspections/sheets/1/pdf"), ("post", "/inspections/analyse"),
+    # Tidying rewrites saved sheets, so SNCOs who mark them can't.
+    ("post", "/inspections/comments/tidy"), ("post", "/inspections/comments/merge"),
 ])
 def test_staff_only(api, method, path):
     assert _call(api, method, path, {}).status_code == 401
@@ -360,6 +363,239 @@ def test_comment_suggestions_tolerate_empty_and_legacy_sheets(api, db):
     db.add(InspectionSheet(date=datetime(2025, 1, 2), submitted_at=datetime(2025, 1, 2), data={}))
     db.commit()
     assert api.get("/inspections/comments", headers=STAFF).json() == []
+
+
+def test_comment_suggestions_merge_typos_punctuation_and_word_order(api, db, squadron):
+    _submit(api, [
+        {"cin": 1, "comments": [_c("Beret / Headdress", "Beret not shaped"),
+                                _c("Shoes", "Toecaps scuffed")]},
+        {"cin": 3, "comments": [_c("Beret / Headdress", "Beret not shapped."),
+                                _c("Shoes", "scuffed toecaps")]},
+        {"cin": 4, "comments": [_c("Beret / Headdress", "Beret not shaped"),
+                                _c("Shoes", "Dull")]},
+    ])
+    got = api.get("/inspections/comments", headers=SNCO).json()
+    assert got == [
+        {"region": "Beret / Headdress", "type": "fault", "text": "Beret not shaped", "count": 3},
+        # A tie on use: the alphabetically first spelling leads.
+        {"region": "Shoes", "type": "fault", "text": "scuffed toecaps", "count": 2},
+        {"region": "Shoes", "type": "fault", "text": "Dull", "count": 1},
+    ]
+
+
+# ── tidying the comment list ──────────────────────────────────────────────────
+
+@pytest.fixture
+def messy(api, squadron):
+    _submit(api, [
+        {"cin": 1, "comments": [_c("Beret / Headdress", "Beret not shaped"),
+                                _c("Shoes", "Shoes not polished")]},
+        {"cin": 3, "comments": [_c("Beret / Headdress", "beret not shapped"),
+                                _c("Shoes", "Shoes unpolished"), _c("Shoes", "Shoes dull")]},
+    ])
+    _submit(api, [{"cin": 1, "comments": [_c("Beret / Headdress", "Beret not shaped"),
+                                          _c("Beret / Headdress", "Beret badly shaped"),
+                                          _c("Shoes", "Shoes not polished", "positive")]}],
+            date="2026-03-11")
+    # An MTP night with the same typo is left alone by a Blues tidy.
+    _submit(api, [{"cin": 1, "comments": [_c("Beret / Headdress", "beret not shapped")]}],
+            date="2026-03-18", uniform="mtp")
+
+
+def _tidy(api, **body):
+    res = api.post("/inspections/comments/tidy", json=body, headers=STAFF)
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def _ai_says(monkeypatch, reply, seen=None):
+    def fake(prompt, system, **kw):
+        if seen is not None:
+            seen["prompt"] = prompt
+        return reply, "fake-model"
+    monkeypatch.setattr(insp, "generate", fake)
+
+
+def test_tidy_without_ai_suggests_the_typo_merges_only(api, messy, monkeypatch):
+    def never(*a, **k):
+        raise AssertionError("the AI is asked only when ai is set")
+    monkeypatch.setattr(insp, "generate", never)
+
+    assert _tidy(api) == {"suggestions": [
+        {"region": "Beret / Headdress", "type": "fault", "into": "Beret not shaped",
+         "merge": ["beret not shapped"], "count": 3, "source": "rules"},
+    ], "model": None, "ai_error": None}
+
+
+def test_tidy_with_ai_adds_same_meaning_groups(api, messy, monkeypatch):
+    seen = {}
+    listing = {}
+
+    def fake(prompt, system, **kw):
+        seen["prompt"] = prompt
+        # Pick the ids out of the listing, as the model would.
+        for line in prompt.splitlines():
+            if ". [" in line:
+                i, rest = line.split(". [", 1)
+                listing[rest] = int(i)
+        ids = lambda *t: [listing[x] for x in t]  # noqa: E731
+        beret = ids("Beret / Headdress · fault] Beret not shaped", "Beret / Headdress · fault] Beret badly shaped")
+        shoes = ids("Shoes · fault] Shoes not polished", "Shoes · fault] Shoes unpolished")
+        groups = [{"ids": beret, "into": beret[1]}, {"ids": shoes}]
+        return "Sure! " + json.dumps({"groups": groups}), "fake-model"
+
+    monkeypatch.setattr(insp, "generate", fake)
+    got = _tidy(api, ai=True)
+    # The model sees each list entry once: the typo is already folded in.
+    assert "shapped" not in seen["prompt"]
+    assert "[Shoes · positive] Shoes not polished" in seen["prompt"]
+    assert got["model"] == "fake-model" and got["ai_error"] is None
+    assert got["suggestions"] == [
+        # The wording the model chose leads, and the typo goes with its group.
+        {"region": "Beret / Headdress", "type": "fault", "into": "Beret badly shaped",
+         "merge": ["Beret not shaped", "beret not shapped"], "count": 4, "source": "ai"},
+        # No "into" given: the most used wording (a tie, so alphabetical) leads.
+        {"region": "Shoes", "type": "fault", "into": "Shoes not polished",
+         "merge": ["Shoes unpolished"], "count": 2, "source": "ai"},
+    ]
+
+
+@pytest.mark.parametrize("reply", [
+    # Groups across regions or types, unknown ids, single members and reused
+    # ids are all dropped rather than trusted.
+    '{"groups": [{"ids": [0, 99]}, {"ids": [1]}, {"ids": "1,2"}, "junk"]}',
+    '{"groups": []}',
+])
+def test_tidy_ignores_ai_groups_that_stray(api, messy, monkeypatch, reply):
+    _ai_says(monkeypatch, reply)
+    got = _tidy(api, ai=True)
+    assert [s["source"] for s in got["suggestions"]] == ["rules"]
+    assert got["ai_error"] is None
+
+
+def test_tidy_rejects_an_ai_group_spanning_two_regions(api, messy, monkeypatch):
+    # 0 and the last id are always different regions (the listing is sorted).
+    _ai_says(monkeypatch, '{"groups": [{"ids": [0, 4]}, {"ids": [0, 1]}]}')
+    got = _tidy(api, ai=True)
+    ai = [s for s in got["suggestions"] if s["source"] == "ai"]
+    # [0, 4] spans regions so is dropped; [0, 1] (both beret faults) is kept.
+    assert len(ai) == 1 and ai[0]["region"] == "Beret / Headdress"
+
+
+@pytest.mark.parametrize("failure,message", [
+    (RuntimeError("every model in the chain failed"), "every model in the chain failed"),
+    ("I think they're all different.", "couldn't be read"),
+    ('{"groups": "none"}', "couldn't be read"),
+    ("[1, 2]", "couldn't be read"),
+])
+def test_tidy_falls_back_to_the_rules_when_the_ai_fails(api, messy, monkeypatch, failure, message):
+    if isinstance(failure, Exception):
+        def down(*a, **k):
+            raise failure
+        monkeypatch.setattr(insp, "generate", down)
+    else:
+        _ai_says(monkeypatch, failure)
+    got = _tidy(api, ai=True)
+    assert [s["source"] for s in got["suggestions"]] == ["rules"]
+    assert message in got["ai_error"]
+
+
+def test_tidy_with_nothing_to_tidy(api, squadron, monkeypatch):
+    def never(*a, **k):
+        raise AssertionError("one comment or none needs no AI")
+    monkeypatch.setattr(insp, "generate", never)
+    assert _tidy(api, ai=True) == {"suggestions": [], "model": None, "ai_error": None}
+    _submit(api, [{"cin": 1, "comments": [_c("Shoes", "Dull")]}])
+    assert _tidy(api, ai=True)["suggestions"] == []
+
+
+def test_tidy_rejects_an_unknown_uniform(api):
+    assert api.post("/inspections/comments/tidy", json={"uniform": "kilt"}, headers=STAFF).status_code == 422
+
+
+def _merge(api, merges, uniform="blues"):
+    return api.post("/inspections/comments/merge", json={"uniform": uniform, "merges": merges}, headers=STAFF)
+
+
+def test_merge_rewrites_the_saved_sheets_of_that_uniform(api, db, messy):
+    res = _merge(api, [
+        {"region": "Beret / Headdress", "type": "fault", "into": "Beret not shaped",
+         "merge": ["beret not shapped", "Beret badly shaped"]},
+    ])
+    assert res.status_code == 200
+    assert res.json() == {"changed": 2, "sheets": 2}
+
+    texts = lambda q: [  # noqa: E731
+        (s["text"], s["count"]) for s in api.get(f"/inspections/comments{q}", headers=STAFF).json()
+        if s["region"] == "Beret / Headdress"
+    ]
+    assert texts("") == [("Beret not shaped", 4)]
+    assert texts("?uniform=mtp") == [("beret not shapped", 1)]  # MTP untouched
+    # Everything else on the sheets is kept as it was.
+    sheet = db.query(InspectionSheet).order_by(InspectionSheet.date).first()
+    db.refresh(sheet)
+    cal = next(m for m in sheet.data["marks"] if m["cin"] == 3)
+    assert cal["comments"] == [_c("Beret / Headdress", "Beret not shaped"),
+                               _c("Shoes", "Shoes unpolished"), _c("Shoes", "Shoes dull")]
+    assert "flight_scores" in sheet.data and sheet.data["uniform"] == "blues"
+
+
+def test_merge_only_touches_the_region_and_type_named(api, db, messy):
+    # "Shoes not polished" is also a positive; only the fault is merged.
+    res = _merge(api, [{"region": "Shoes", "type": "fault", "into": "Shoes unpolished",
+                        "merge": ["Shoes not polished"]}])
+    assert res.json() == {"changed": 1, "sheets": 1}
+    got = api.get("/inspections/comments", headers=STAFF).json()
+    assert {"region": "Shoes", "type": "positive", "text": "Shoes not polished", "count": 1} in got
+    assert {"region": "Shoes", "type": "fault", "text": "Shoes unpolished", "count": 2} in got
+
+
+def test_merge_matches_case_and_punctuation_and_tidies_the_kept_wording(api, messy):
+    res = _merge(api, [{"region": "Beret / Headdress", "type": "fault", "into": "  Beret not shaped ",
+                        "merge": ["BERET NOT SHAPPED!"]}])
+    assert res.json() == {"changed": 1, "sheets": 1}
+
+
+def test_merging_again_changes_nothing(api, messy):
+    body = [{"region": "Shoes", "type": "fault", "into": "Shoes dull", "merge": ["Shoes unpolished"]}]
+    assert _merge(api, body).json() == {"changed": 1, "sheets": 1}
+    # Another phone sent the same merge: not an error, just nothing left to do.
+    assert _merge(api, body).json() == {"changed": 0, "sheets": 0}
+
+
+def test_merge_on_an_empty_database(api):
+    res = _merge(api, [{"region": "Shoes", "type": "fault", "into": "Dull", "merge": ["dul"]}])
+    assert res.json() == {"changed": 0, "sheets": 0}
+
+
+def test_merge_refuses_a_text_sent_to_two_wordings(api, messy):
+    res = _merge(api, [
+        {"region": "Shoes", "type": "fault", "into": "Shoes dull", "merge": ["Shoes unpolished"]},
+        {"region": "Shoes", "type": "fault", "into": "Shoes not polished", "merge": ["shoes unpolished"]},
+    ])
+    assert res.status_code == 400 and "two merges" in res.json()["detail"]
+
+
+@pytest.mark.parametrize("merges", [
+    [],
+    [{"region": "Shoes", "type": "fault", "into": "  ", "merge": ["x"]}],
+    [{"region": "Shoes", "type": "fault", "into": "Dull", "merge": []}],
+    [{"region": "", "type": "fault", "into": "Dull", "merge": ["x"]}],
+    [{"region": "Shoes", "type": "praise", "into": "Dull", "merge": ["x"]}],
+])
+def test_merge_validation(api, merges):
+    assert _merge(api, merges).status_code == 422
+
+
+def test_merge_tolerates_legacy_sheets(api, db):
+    db.add(InspectionSheet(date=datetime(2025, 1, 1), submitted_at=datetime(2025, 1, 1), data={
+        "marks": [{"cin": 1}, {"cin": 2, "comments": None},
+                  {"cin": 3, "comments": [_c("Shoes", None), _c("Shoes", "dul")]}],
+    }))
+    db.add(InspectionSheet(date=datetime(2025, 1, 2), submitted_at=datetime(2025, 1, 2), data={}))
+    db.commit()
+    res = _merge(api, [{"region": "Shoes", "type": "fault", "into": "Dull", "merge": ["dul"]}])
+    assert res.json() == {"changed": 1, "sheets": 1}
 
 
 # ── sheets ────────────────────────────────────────────────────────────────────
