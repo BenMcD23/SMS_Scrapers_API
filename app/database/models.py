@@ -543,6 +543,22 @@ class InspectionSheet(Base):
     data         = Column(JSON,     nullable=False)
 
 
+class InspectionCommentAlias(Base):
+    """A tidy-up merge of the inspection quick-pick list: the comment typed as
+    ``alias`` (normalised, see core.comment_text.normalise) is offered as
+    ``into`` from now on. Saved sheets are never rewritten, so a completed
+    inspection keeps the words that were typed on the night."""
+    __tablename__ = "Inspection_Comment_Aliases"
+    __table_args__ = (UniqueConstraint("uniform", "region", "type", "alias", name="uq_inspection_comment_alias"),)
+
+    id      = Column(Integer, primary_key=True, autoincrement=True)
+    uniform = Column(Text, nullable=False)
+    region  = Column(Text, nullable=False)
+    type    = Column(Text, nullable=False)  # "fault" | "positive"
+    alias   = Column(Text, nullable=False)
+    into    = Column(Text, nullable=False)
+
+
 class AssessmentDraft(Base):
     """An assessment or inspection sheet someone is still filling in, one per
     person per kind of sheet. The sheets otherwise lived only in the browser,

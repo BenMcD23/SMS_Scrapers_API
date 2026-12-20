@@ -17,7 +17,7 @@ from core.comment_text import group_spellings, normalise
 from core.db import get_db
 from core.llm import generate
 from core.security import require_staff, require_staff_or_snco
-from database.models import Cadet, CadetAbsence, InspectionSheet
+from database.models import Cadet, CadetAbsence, InspectionCommentAlias, InspectionSheet
 
 router = APIRouter()
 
@@ -228,7 +228,12 @@ def submit_inspection(
 
 def _comment_counts(db: Session, uniform: str) -> dict[tuple[str, str], dict[str, int]]:
     """How often each text was used, per region and type, on that uniform's
-    sheets. Sheets from before MTP count as Blues."""
+    sheets, with the tidy-up merges applied (``InspectionCommentAlias``).
+    Sheets from before MTP count as Blues."""
+    aliases = {
+        (a.region, a.type, a.alias): a.into
+        for a in db.query(InspectionCommentAlias).filter(InspectionCommentAlias.uniform == uniform)
+    }
     counts: dict[tuple[str, str], dict[str, int]] = {}
     for (data,) in db.query(InspectionSheet.data).all():
         data = data or {}
@@ -239,6 +244,8 @@ def _comment_counts(db: Session, uniform: str) -> dict[tuple[str, str], dict[str
                 text = (c.get("text") or "").strip()
                 if not text or not c.get("region"):
                     continue
+                # A tidy-up's merge changes what the list offers, not the sheet.
+                text = aliases.get((c["region"], c.get("type"), normalise(text)), text)
                 spellings = counts.setdefault((c["region"], c.get("type")), {})
                 spellings[text] = spellings.get(text, 0) + 1
     return counts
@@ -408,11 +415,15 @@ def merge_comments(
     db: Session = Depends(get_db),
     idinfo: dict = Depends(require_staff),
 ):
-    """Rewrite comments on that uniform's saved sheets: every comment of the
-    region and type whose text is one in ``merge`` (case, punctuation and
-    spacing ignored) becomes ``into``. The quick-pick list and the cadet
-    histories then count them as one. Returns how many comments changed on how
-    many sheets; zero is not an error (another phone may have merged first)."""
+    """Merge comments in the quick-pick list for that uniform: every comment of
+    the region and type whose text is one in ``merge`` (case, punctuation and
+    spacing ignored) is offered as ``into`` from now on.
+
+    Saved sheets are never rewritten: a completed inspection keeps the words
+    that were typed on the night, and the merge is kept as a rule that applies
+    to the list (``InspectionCommentAlias``) and to sheets submitted later.
+    Returns how many merge rules were saved; zero is not an error (another
+    phone may have merged first)."""
     target: dict[tuple[str, str, str], str] = {}
     for m in body.merges:
         for text in [m.into, *m.merge]:
@@ -423,28 +434,32 @@ def merge_comments(
                 raise HTTPException(400, f'"{text.strip()}" is in two merges with different wordings')
             target[key] = m.into
 
-    changed, sheets = 0, 0
-    for sheet in db.query(InspectionSheet).all():
-        data = sheet.data or {}
-        if data.get("uniform", "blues") != body.uniform:
+    existing = {
+        (a.region, a.type, a.alias): a
+        for a in db.query(InspectionCommentAlias).filter(InspectionCommentAlias.uniform == body.uniform)
+    }
+    saved = 0
+    for (region, kind, alias), into in target.items():
+        row = existing.get((region, kind, alias))
+        if normalise(into) == alias:
+            # The wording being kept is not an alias of anything any more.
+            if row:
+                db.delete(row)
             continue
-        touched = False
-        marks = []
-        for mark in data.get("marks", []):
-            comments = []
-            for c in mark.get("comments") or []:
-                into = target.get((c.get("region"), c.get("type"), normalise(c.get("text"))))
-                if into is not None and c.get("text") != into:
-                    c = {**c, "text": into}
-                    changed += 1
-                    touched = True
-                comments.append(c)
-            marks.append({**mark, "comments": comments} if mark.get("comments") is not None else mark)
-        if touched:
-            sheet.data = {**data, "marks": marks}  # a new dict so SQLAlchemy sees the change
-            sheets += 1
+        if row is None:
+            db.add(InspectionCommentAlias(uniform=body.uniform, region=region, type=kind, alias=alias, into=into))
+            saved += 1
+        elif row.into != into:
+            row.into = into
+            saved += 1
+    # An earlier merge into a wording that has itself just been merged follows
+    # it, so the rules never chain.
+    for (region, kind, alias), row in existing.items():
+        into = target.get((region, kind, normalise(row.into)))
+        if into is not None and row.into != into and (region, kind, alias) not in target:
+            row.into = into
     db.commit()
-    return {"changed": changed, "sheets": sheets}
+    return {"saved": saved, "changed": 0, "sheets": 0}
 
 
 # ── History & trends ──────────────────────────────────────────────────────────
