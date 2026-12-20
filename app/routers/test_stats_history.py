@@ -331,6 +331,31 @@ def test_a_leaver_counts_against_their_intake_by_the_join_date_on_their_snapshot
     assert row["still_on_strength"] == 1 and row["3m"] == 1 and row["6m"] == 1 and row["12m"] == 1
 
 
+def test_a_cadet_staff_remove_after_they_leave_shows_as_a_leaver_from_their_intake(api, db):
+    # End to end, the way it happens on prod: weekly snapshots (the leaver is
+    # in the very first one, so only their stored join date can place them),
+    # staff remove them once Bader drops them, the next snapshot runs.
+    today = date.today()
+    joined_on = today - timedelta(days=100)
+    for cin in (1, 2, 3):
+        db.add(Cadet(cin=cin, first_name="Siân", last_name=str(cin), joined_on=joined_on))
+    db.commit()
+    tracked = datetime.combine(joined_on, datetime.min.time()) + timedelta(days=10, hours=21)
+    for week in range(11):  # tracking begins mid-enrolment, runs to day 80
+        _snapshot(db, tracked + timedelta(days=7 * week),
+                  [{"cin": c, "joined_on": joined_on} for c in (1, 2, 3)])
+    db.query(Cadet).filter(Cadet.cin == 3).update({"missing_since": datetime.now() - timedelta(days=14)})
+    db.commit()
+
+    assert api.delete("/cadets/3", headers=api.as_("staff")).status_code == 200
+    assert api.post("/stats/snapshot", headers=api.as_("staff")).status_code == 200
+    [row] = api.get("/stats/retention", headers=api.as_("nco")).json()
+    assert row["intake"] == joined_on.strftime("%Y-%m")
+    assert row["joined"] == 3 and row["still_on_strength"] == 2
+    # Last seen 80 days in: not there at 3 months. 6 months isn't due yet.
+    assert row["3m"] == 2 and row["6m"] is None
+
+
 def test_joiners_within_three_months_are_one_intake_and_later_ones_the_next(api, db):
     _snapshot(db, datetime(2024, 1, 1, 21), [{"cin": 99}])  # tracking began; 99 has since left
     joins = {1: date(2024, 3, 28), 2: date(2024, 4, 3), 3: date(2024, 5, 20),  # one intake over 3 months
