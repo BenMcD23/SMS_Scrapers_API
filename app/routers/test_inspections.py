@@ -517,34 +517,41 @@ def _merge(api, merges, uniform="blues"):
     return api.post("/inspections/comments/merge", json={"uniform": uniform, "merges": merges}, headers=STAFF)
 
 
-def test_merge_rewrites_the_saved_sheets_of_that_uniform(api, db, messy):
+def _list(api, q="", region="Beret / Headdress"):
+    return [(s["text"], s["count"]) for s in api.get(f"/inspections/comments{q}", headers=STAFF).json()
+            if s["region"] == region]
+
+
+def _sheet_texts(db):
+    """Every comment text on every saved sheet, in order."""
+    return [c["text"] for (data,) in db.query(InspectionSheet.data).order_by(InspectionSheet.id)
+            for m in data.get("marks", []) for c in m.get("comments") or []]
+
+
+def test_merge_changes_the_list_but_never_a_saved_sheet(api, db, messy):
+    before = db.query(InspectionSheet.data).order_by(InspectionSheet.id).all()
+    texts_before = _sheet_texts(db)
     res = _merge(api, [
         {"region": "Beret / Headdress", "type": "fault", "into": "Beret not shaped",
          "merge": ["beret not shapped", "Beret badly shaped"]},
     ])
     assert res.status_code == 200
-    assert res.json() == {"changed": 2, "sheets": 2}
-
-    texts = lambda q: [  # noqa: E731
-        (s["text"], s["count"]) for s in api.get(f"/inspections/comments{q}", headers=STAFF).json()
-        if s["region"] == "Beret / Headdress"
-    ]
-    assert texts("") == [("Beret not shaped", 4)]
-    assert texts("?uniform=mtp") == [("beret not shapped", 1)]  # MTP untouched
-    # Everything else on the sheets is kept as it was.
-    sheet = db.query(InspectionSheet).order_by(InspectionSheet.date).first()
-    db.refresh(sheet)
-    cal = next(m for m in sheet.data["marks"] if m["cin"] == 3)
-    assert cal["comments"] == [_c("Beret / Headdress", "Beret not shaped"),
-                               _c("Shoes", "Shoes unpolished"), _c("Shoes", "Shoes dull")]
-    assert "flight_scores" in sheet.data and sheet.data["uniform"] == "blues"
+    assert res.json()["saved"] == 2
+    # The quick-pick list offers one comment, MTP's list is untouched.
+    assert _list(api) == [("Beret not shaped", 4)]
+    assert _list(api, "?uniform=mtp") == [("beret not shapped", 1)]
+    # Completed inspections keep exactly what was typed on the night.
+    db.expire_all()
+    assert db.query(InspectionSheet.data).order_by(InspectionSheet.id).all() == before
+    assert _sheet_texts(db) == texts_before
+    assert "beret not shapped" in texts_before and "Beret badly shaped" in texts_before
 
 
-def test_merge_only_touches_the_region_and_type_named(api, db, messy):
+def test_merge_only_touches_the_region_and_type_named(api, messy):
     # "Shoes not polished" is also a positive; only the fault is merged.
     res = _merge(api, [{"region": "Shoes", "type": "fault", "into": "Shoes unpolished",
                         "merge": ["Shoes not polished"]}])
-    assert res.json() == {"changed": 1, "sheets": 1}
+    assert res.json()["saved"] == 1
     got = api.get("/inspections/comments", headers=STAFF).json()
     assert {"region": "Shoes", "type": "positive", "text": "Shoes not polished", "count": 1} in got
     assert {"region": "Shoes", "type": "fault", "text": "Shoes unpolished", "count": 2} in got
@@ -553,19 +560,44 @@ def test_merge_only_touches_the_region_and_type_named(api, db, messy):
 def test_merge_matches_case_and_punctuation_and_tidies_the_kept_wording(api, messy):
     res = _merge(api, [{"region": "Beret / Headdress", "type": "fault", "into": "  Beret not shaped ",
                         "merge": ["BERET NOT SHAPPED!"]}])
-    assert res.json() == {"changed": 1, "sheets": 1}
+    assert res.json()["saved"] == 1
+    assert _list(api) == [("Beret not shaped", 3), ("Beret badly shaped", 1)]
 
 
-def test_merging_again_changes_nothing(api, messy):
+def test_a_merge_applies_to_sheets_submitted_afterwards(api, messy):
+    _merge(api, [{"region": "Shoes", "type": "fault", "into": "Shoes dull", "merge": ["Shoes unpolished"]}])
+    _submit(api, [{"cin": 1, "comments": [_c("Shoes", "shoes unpolished!")]}], date="2026-03-25")
+    # dull (1) + unpolished (1) on the old sheet, and tonight's mistyped one.
+    assert ("Shoes dull", 3) in _list(api, region="Shoes")
+
+
+def test_merging_again_saves_nothing_new(api, messy):
     body = [{"region": "Shoes", "type": "fault", "into": "Shoes dull", "merge": ["Shoes unpolished"]}]
-    assert _merge(api, body).json() == {"changed": 1, "sheets": 1}
+    assert _merge(api, body).json()["saved"] == 1
     # Another phone sent the same merge: not an error, just nothing left to do.
-    assert _merge(api, body).json() == {"changed": 0, "sheets": 0}
+    assert _merge(api, body).json()["saved"] == 0
+    assert _tidy(api)["suggestions"][0]["region"] == "Beret / Headdress"
+
+
+def test_a_merged_comment_is_not_suggested_again(api, messy):
+    _merge(api, [{"region": "Beret / Headdress", "type": "fault", "into": "Beret not shaped",
+                  "merge": ["beret not shapped"]}])
+    assert _tidy(api)["suggestions"] == []
+
+
+def test_merging_into_a_wording_that_was_itself_merged_follows_it(api, messy):
+    _merge(api, [{"region": "Shoes", "type": "fault", "into": "Shoes dull", "merge": ["Shoes unpolished"]}])
+    _merge(api, [{"region": "Shoes", "type": "fault", "into": "Shoes dirty", "merge": ["Shoes dull"]}])
+    # "Shoes unpolished" follows "Shoes dull" to its new wording rather than chaining.
+    # (the two "Shoes not polished" are a fault and a positive)
+    assert _list(api, region="Shoes")[0] == ("Shoes dirty", 2)
+    assert ("Shoes unpolished", 1) not in _list(api, region="Shoes")
 
 
 def test_merge_on_an_empty_database(api):
     res = _merge(api, [{"region": "Shoes", "type": "fault", "into": "Dull", "merge": ["dul"]}])
-    assert res.json() == {"changed": 0, "sheets": 0}
+    assert res.status_code == 200 and res.json()["saved"] == 1
+    assert api.get("/inspections/comments", headers=STAFF).json() == []
 
 
 def test_merge_refuses_a_text_sent_to_two_wordings(api, messy):
@@ -595,7 +627,9 @@ def test_merge_tolerates_legacy_sheets(api, db):
     db.add(InspectionSheet(date=datetime(2025, 1, 2), submitted_at=datetime(2025, 1, 2), data={}))
     db.commit()
     res = _merge(api, [{"region": "Shoes", "type": "fault", "into": "Dull", "merge": ["dul"]}])
-    assert res.json() == {"changed": 1, "sheets": 1}
+    assert res.status_code == 200
+    assert _list(api, region="Shoes") == [("Dull", 1)]
+    assert _sheet_texts(db) == [None, "dul"]
 
 
 # ── sheets ────────────────────────────────────────────────────────────────────

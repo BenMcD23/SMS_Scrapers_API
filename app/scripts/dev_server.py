@@ -778,6 +778,15 @@ def seed_inspections(client, headers: dict, now: datetime | None = None) -> None
         })
         assert res.status_code < 300, f"/inspections: {res.status_code} {res.text}"
 
+    # One tidy-up already done: A's two wordings of the same beret fault are
+    # one entry in the quick-pick list, while the saved sheets keep both.
+    res = client.post("/inspections/comments/merge", headers=headers, json={
+        "uniform": "blues",
+        "merges": [{"region": "Beret / Headdress", "type": "fault", "into": "Beret not shaped",
+                    "merge": ["Beret badly shaped."]}],
+    })
+    assert res.status_code < 300, f"/inspections/comments/merge: {res.status_code} {res.text}"
+
     # Tonight's sheet half-marked and saved as a draft, as if the page had been
     # reloaded partway through, so the preview shows it coming back. One
     # scored with a fault, one scored clean, one marked absent by hand.
