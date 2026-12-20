@@ -240,13 +240,13 @@ def test_a_database_error_is_logged_not_raised(db, staff, outbox, monkeypatch, c
 
 
 def test_a_phone_signed_up_for_compliance_gets_a_push(auth, db, staff, outbox, oc_email, pushes):
-    db.add(PushSubscription(email="staff@317atc.co.uk", endpoint="https://push.example/me", p256dh="k",
+    db.add(PushSubscription(email="staff@317atc.co.uk", endpoint="https://fcm.googleapis.com/fcm/send/me", p256dh="k",
                             auth="a", topics=["compliance"], created_at=datetime.now()))
-    db.add(PushSubscription(email="orla@example.com", endpoint="https://push.example/orla", p256dh="k",
+    db.add(PushSubscription(email="orla@example.com", endpoint="https://fcm.googleapis.com/fcm/send/orla", p256dh="k",
                             auth="a", topics=["compliance"], created_at=datetime.now()))
     db.commit()
     _store(db, ME, training=_tracker(("Safeguarding", 10)))
     jobs.staff_compliance_alert()
-    assert [m["title"] for m in pushes.to("https://push.example/me")] == ["DBS or training due"]
+    assert [m["title"] for m in pushes.to("https://fcm.googleapis.com/fcm/send/me")] == ["DBS or training due"]
     # Órla has nothing due, so her phone hears nothing about Sam's training.
-    assert pushes.to("https://push.example/orla") == []
+    assert pushes.to("https://fcm.googleapis.com/fcm/send/orla") == []

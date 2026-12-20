@@ -41,7 +41,7 @@ from form_generators.session_plan_pdf import build_session_plan_pdf
 router = APIRouter()
 
 ATTACHMENT_TYPES = ("image/png", "image/jpeg", "image/webp", "application/pdf")
-MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 MAX_TIMETABLE_ROWS = 40
 
 # Human labels for the section keys, used in the amendment email.
@@ -586,7 +586,7 @@ def upload_attachments(
         # huge upload in memory first.
         content = f.file.read(MAX_ATTACHMENT_BYTES + 1)
         if len(content) > MAX_ATTACHMENT_BYTES:
-            raise HTTPException(status_code=400, detail=f"{f.filename}: each file must be under 5 MB")
+            raise HTTPException(status_code=400, detail=f"{f.filename}: each file must be under 10 MB")
         db.add(SessionPlanAttachment(
             plan_id=plan.id, filename=f.filename or "attachment",
             mime_type=f.content_type, data=content, uploaded_at=now,

@@ -880,8 +880,8 @@ def seed_push(db, now: datetime | None = None) -> None:
     """Two colleagues' devices signed up for notifications, so the table isn't
     empty: a phone that has had a message and a laptop that hasn't. Written
     directly, because a real sign-up needs a browser's PushManager keys. The
-    endpoints are .invalid, so a send from the preview fails in DNS and is
-    logged, never delivered. The dev login has none: its settings page shows
+    endpoints are .invalid, which isn't a push service, so a send from the
+    preview drops them rather than delivering anything (core/push.py). The dev login has none: its settings page shows
     the "turn on" state, which is the one worth looking at."""
     from database.models import PushSubscription
 

@@ -18,6 +18,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
 
 from core import leader, usage
+from core.body_limit import BodyLimitMiddleware
 from core.config import CORS_ORIGIN_REGEX, CORS_ORIGINS, IS_PROD, SCHEDULER_ENABLED
 from core.jobs import register_jobs
 from core.logging import configure_logging
@@ -118,6 +119,11 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
+
+# No request body over 60 MB, cut off as it streams in rather than after
+# Starlette has spooled a whole upload to disk (core/body_limit.py). Added
+# before CORS so CORS wraps it and a browser can read the 413.
+app.add_middleware(BodyLimitMiddleware)
 
 # Compress larger JSON payloads (cadet lists, stats, stores) — the home link is
 # the bottleneck, so shrinking the body cuts transfer time noticeably.

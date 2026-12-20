@@ -18,7 +18,7 @@ from texts.settings import community_invite_url
 router = APIRouter()
 
 # A drawn or scanned signature; anything bigger is a mistake or an attack.
-MAX_SIGNATURE_BYTES = 2 * 1024 * 1024
+MAX_SIGNATURE_BYTES = 5 * 1024 * 1024
 
 
 class UserProfilePatch(BaseModel):
@@ -117,7 +117,7 @@ def save_signature(
     # would otherwise be held in memory before the size check refuses it.
     image_bytes = file.file.read(MAX_SIGNATURE_BYTES + 1)
     if len(image_bytes) > MAX_SIGNATURE_BYTES:
-        raise HTTPException(status_code=400, detail="Signature image must be under 2 MB")
+        raise HTTPException(status_code=400, detail="Signature image must be under 5 MB")
 
     sig = user.signature
     if not sig:
