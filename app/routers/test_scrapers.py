@@ -491,12 +491,11 @@ async def _first_chunk_then_lock_is_free(response, state):
     return free
 
 
-def test_a_paused_scraper_stream_does_not_hold_the_scraper_lock(fresh_state, monkeypatch):
+def test_a_paused_scraper_stream_does_not_hold_the_scraper_lock(fresh_state):
     import anyio
-    monkeypatch.setattr(sc, "require_staff", lambda authorization: None)
     state = fresh_state["cadet-quali"]
     state.update(running=True, started_by="amy@x", messages=['{"type": "info", "value": "one"}'] * 3)
-    response = anyio.run(lambda: sc.named_scraper_stream("cadet-quali", authorization="Bearer staff"))
+    response = anyio.run(lambda: sc.named_scraper_stream("cadet-quali", idinfo={}))
     assert anyio.run(_first_chunk_then_lock_is_free, response, state)
 
 
@@ -504,9 +503,42 @@ def test_a_paused_upload_stream_does_not_hold_the_job_lock(monkeypatch):
     import anyio
     state = {"messages": ['{"type": "info", "value": "one"}'] * 3, "lock": threading.Lock()}
     monkeypatch.setattr(sc, "upload_jobs", {"j1": state})
-    monkeypatch.setattr(sc, "require_staff", lambda authorization: None)
-    response = anyio.run(lambda: sc.upload_stream("j1", authorization="Bearer staff"))
+    response = anyio.run(lambda: sc.upload_stream("j1", idinfo={}))
     assert anyio.run(_first_chunk_then_lock_is_free, response, state)
+
+
+def test_an_open_stream_follows_a_second_run(fresh_state, monkeypatch):
+    # Starting a scraper clears its log. A page left open from the last run kept
+    # its place in the old log and showed none of the new one.
+    import anyio
+    state = fresh_state["cadet-quali"]
+    state["messages"] = ["old 1", "old 2", "old 3"]
+    real_sleep = anyio.sleep
+
+    async def quick(_):
+        await real_sleep(0)
+
+    monkeypatch.setattr(sc.asyncio, "sleep", quick)
+
+    async def watch():
+        response = await sc.named_scraper_stream("cadet-quali", idinfo={})
+        body = response.body_iterator
+        old = [await body.__anext__() for _ in range(3)]
+        state["messages"] = ["new 1"]
+        with anyio.fail_after(2):
+            return old, await body.__anext__()
+
+    old, new = anyio.run(watch)
+    assert len(old) == 3
+    assert new == "data: new 1\n\n"
+
+
+def test_the_streams_check_access_off_the_event_loop():
+    # The role check can wait on Google. As a dependency FastAPI runs it in a
+    # worker thread; called in these async handlers it stalled every request.
+    import inspect
+    for handler in (sc.named_scraper_stream, sc.upload_stream):
+        assert inspect.signature(handler).parameters["idinfo"].default.dependency is sc.require_staff
 
 
 # ── run_scraper_and_wait (the parade report's scrape) ─────────────────────────

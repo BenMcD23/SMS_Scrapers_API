@@ -45,8 +45,12 @@ logger = logging.getLogger(__name__)
 # (fetched_at, {role: member emails}). See _groups().
 ROLE_CACHE_S = 900
 ROLE_MISS_REFRESH_S = 60
+# After a failed fetch, how long before Google is asked again. Without it every
+# request during a Google outage would queue on the lock for its own timeout.
+ROLE_RETRY_S = 15
 _group_snapshot: tuple[float, dict[str, set[str]]] | None = None
 _group_lock = threading.Lock()
+_group_retry_at = 0.0
 
 # Directory API credentials, shared so the access token is reused for its hour
 # instead of exchanged on every lookup; they refresh themselves when it expires.
@@ -215,24 +219,36 @@ def _groups(unknown: bool = False) -> dict[str, set[str]] | None:
     """{role: member emails}, from a snapshot of all three groups shared by every
     request. Refreshed after ROLE_CACHE_S, or after ROLE_MISS_REFRESH_S when
     someone isn't in it (so a newly added member gets in within a minute).
-    One fetch at a time: concurrent cold requests wait for it and share it.
-    If Google fails, the last snapshot is kept rather than locking everyone out."""
-    global _group_snapshot
-    with _group_lock:
+    One fetch at a time: concurrent cold requests wait for it and share it, but
+    while a snapshot is only being renewed everyone else carries on with it.
+    If Google fails, the last snapshot is kept rather than locking everyone out,
+    and Google is left alone for ROLE_RETRY_S. None means we have never been
+    able to look, which is not the same as nobody having a role."""
+    global _group_snapshot, _group_retry_at
+    snapshot = _group_snapshot
+    # Someone not in the snapshot is worth the wait: the fetch may add them.
+    if not _group_lock.acquire(blocking=unknown or snapshot is None):
+        return snapshot[1]
+    try:
         age = time.time() - _group_snapshot[0] if _group_snapshot else None
         if age is not None and age < (ROLE_MISS_REFRESH_S if unknown else ROLE_CACHE_S):
             return _group_snapshot[1]
         if not SA_EMAIL or not SA_PRIVATE_KEY:
             return None
+        if time.time() < _group_retry_at:
+            return _group_snapshot[1] if _group_snapshot else None
         try:
             admin = _directory()
             groups = {role: _fetch_group_members(admin, group)
                       for role, group in (("staff", STAFF_GROUP), ("snco", SNCO_GROUP), ("nco", NCO_GROUP))}
         except Exception as e:
             logger.error(f"group lookup failed, keeping the previous snapshot: {e}")
+            _group_retry_at = time.time() + ROLE_RETRY_S
             return _group_snapshot[1] if _group_snapshot else None
         _group_snapshot = (time.time(), groups)
         return groups
+    finally:
+        _group_lock.release()
 
 
 def _role_in(groups: dict[str, set[str]] | None, email: str) -> str | None:
@@ -261,6 +277,18 @@ def get_user_role(email: str) -> str | None:
     return _role_in(_groups(), email) or _role_in(_groups(unknown=True), email)
 
 
+def get_role_or_503(email: str) -> str | None:
+    """get_user_role for deciding access: None only ever means "in no group".
+
+    When the groups have never been fetched (a cold start with Google down)
+    nobody's role is known, and answering 403 would tell staff they had lost
+    their access. 503 says what is true: ask again shortly."""
+    role = get_user_role(email)
+    if role is None and os.environ.get("DEV_FAKE_AUTH") != "1" and _groups() is None:
+        raise HTTPException(status_code=503, detail="Couldn't check your access. Try again in a minute.")
+    return role
+
+
 # ── FastAPI dependencies ──────────────────────────────────────────────────────
 
 def _authenticate(authorization: str) -> dict:
@@ -277,7 +305,7 @@ def require_user(authorization: str = Header(None)) -> dict:
 
 def require_staff(authorization: str = Header(None)) -> dict:
     idinfo = _authenticate(authorization)
-    role = get_user_role(idinfo["email"])
+    role = get_role_or_503(idinfo["email"])
     if role != "staff":
         logger.warning(f"staff check failed: {idinfo['email']} has role {role!r}")
         raise HTTPException(status_code=403, detail="Staff access required")
@@ -287,14 +315,14 @@ def require_staff(authorization: str = Header(None)) -> dict:
 def require_staff_or_snco(authorization: str = Header(None)) -> dict:
     """Inspections — SNCOs run them, so they get the same access as staff there."""
     idinfo = _authenticate(authorization)
-    if get_user_role(idinfo["email"]) not in ("staff", "snco"):
+    if get_role_or_503(idinfo["email"]) not in ("staff", "snco"):
         raise HTTPException(status_code=403, detail="Staff or SNCO access required")
     return idinfo
 
 
 def require_staff_or_nco(authorization: str = Header(None)) -> dict:
     idinfo = _authenticate(authorization)
-    if get_user_role(idinfo["email"]) not in ("staff", "snco", "nco"):
+    if get_role_or_503(idinfo["email"]) not in ("staff", "snco", "nco"):
         raise HTTPException(status_code=403, detail="Staff or NCO access required")
     return idinfo
 

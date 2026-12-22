@@ -17,7 +17,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import Text, cast, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 import database.database as database
 from core import programme
@@ -118,7 +118,8 @@ def nights(start: date, end: date, db: Session = Depends(get_db),
     """What ran on each night between two dates, merged across flights."""
     if (end - start).days > 400:
         raise HTTPException(status_code=422, detail="At most about a year at a time")
-    rows = (db.query(ProgrammeNight).filter(ProgrammeNight.date >= start, ProgrammeNight.date <= end)
+    rows = (db.query(ProgrammeNight).options(selectinload(ProgrammeNight.sessions))
+            .filter(ProgrammeNight.date >= start, ProgrammeNight.date <= end)
             .order_by(ProgrammeNight.date).all())
     return [{"date": n.date.isoformat(), "uniform": n.uniform, "duty_nco": n.duty_nco,
              "sessions": programme._night_summary(n)} for n in rows]

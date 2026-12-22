@@ -18,9 +18,9 @@ from database.models import UsageDaily
 
 logger = logging.getLogger(__name__)
 
-# Not worth counting: probes, the auth check the site polls, and the usage page
-# itself (looking at the numbers shouldn't inflate them).
-SKIP_ROUTES = {"/ping", "/healthz", "/readyz", "/health", "/usage"}
+# Not worth counting: probes, the auth checks the site makes by itself, and the
+# usage page (looking at the numbers shouldn't inflate them).
+SKIP_ROUTES = {"/ping", "/healthz", "/readyz", "/health", "/access/me", "/usage"}
 
 # The caller's email, filled in by the auth dependencies. A mutable holder rather
 # than the email itself: dependencies run in a worker thread with a *copy* of

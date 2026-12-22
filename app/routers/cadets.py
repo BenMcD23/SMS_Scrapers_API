@@ -325,14 +325,7 @@ def audit_medical(
         .order_by(Cadet.last_name, Cadet.first_name)
         .all()
     )
-    # Special-category data on minors — the read itself is the thing worth
-    # answering for, and nothing on the record can show who merely looked.
-    record_audit(
-        db, idinfo,
-        action="read", resource="cadet_medical",
-        detail={"cadet_count": len(cadets)},
-    )
-    return [
+    result = [
         {
             **_cadet_summary(c),
             "allergies": [
@@ -352,6 +345,16 @@ def audit_medical(
         }
         for c in cadets
     ]
+    # Special-category data on minors — the read itself is the thing worth
+    # answering for, and nothing on the record can show who merely looked.
+    # After building the answer: its commit expires every row loaded above, and
+    # each would be fetched again, one cadet at a time.
+    record_audit(
+        db, idinfo,
+        action="read", resource="cadet_medical",
+        detail={"cadet_count": len(result)},
+    )
+    return result
 
 
 class AuditCheckBody(BaseModel):

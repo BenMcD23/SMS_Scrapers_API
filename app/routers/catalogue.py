@@ -11,6 +11,7 @@ than deleted. Nothing here touches the stores tables themselves.
 import json
 import logging
 import re
+from collections import Counter
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -277,7 +278,16 @@ def _badge_usage(db: Session, names: list[str]) -> int:
     return (ordered or 0) + (held or 0)
 
 
-def _badge_json(db: Session, row: CatalogueBadgeCategory) -> dict:
+def _all_badge_usage(db: Session) -> Counter:
+    """Uses of every badge name at once, so listing the categories doesn't
+    count them one category at a time."""
+    used: Counter = Counter()
+    for column in (BadgeOrderItem.badge_name, BadgeItem.name):
+        used.update(dict(db.query(column, func.count()).group_by(column).all()))
+    return used
+
+
+def _badge_json(row: CatalogueBadgeCategory, used: Counter) -> dict:
     items, levels = catalogue_store._loads(row.items), catalogue_store._loads(row.levels)
     return {
         "id": row.id,
@@ -289,7 +299,7 @@ def _badge_json(db: Session, row: CatalogueBadgeCategory) -> dict:
         "items": items,
         "gainedWhere": row.gained_where,
         "active": row.active,
-        "inUse": _badge_usage(db, _badge_names(row.prefix or row.name, levels, items)),
+        "inUse": sum(used[n] for n in _badge_names(row.prefix or row.name, levels, items)),
     }
 
 
@@ -310,7 +320,8 @@ def _slug(name: str, taken: set[str]) -> str:
 
 @router.get("/badges")
 def list_badge_categories(db: Session = Depends(get_db), idinfo: dict = Depends(require_staff)):
-    return [_badge_json(db, r) for r in catalogue_store.badge_categories(db, include_retired=True)]
+    used = _all_badge_usage(db)
+    return [_badge_json(r, used) for r in catalogue_store.badge_categories(db, include_retired=True)]
 
 
 @router.post("/badges", status_code=201)
@@ -340,7 +351,7 @@ def create_badge_category(body: BadgeCreate, db: Session = Depends(get_db), idin
     db.add(row)
     db.commit()
     record_audit(db, idinfo, action="create", resource="catalogue_badge", resource_id=row.id, detail={"name": row.name})
-    return _badge_json(db, row)
+    return _badge_json(row, _all_badge_usage(db))
 
 
 @router.patch("/badges/{category_id}")
@@ -381,7 +392,7 @@ def update_badge_category(category_id: int, body: BadgePatch, db: Session = Depe
     db.commit()
     record_audit(db, idinfo, action="update", resource="catalogue_badge", resource_id=row.id,
                  detail={"name": row.name, "fields": sorted(body.model_fields_set)})
-    return _badge_json(db, row)
+    return _badge_json(row, _all_badge_usage(db))
 
 
 @router.delete("/badges/{category_id}", status_code=204)

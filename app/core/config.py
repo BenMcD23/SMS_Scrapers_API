@@ -34,8 +34,8 @@ GOOGLE_CLIENT_ID = os.getenv(
 # (personal Gmail etc.) are rejected before any role check.
 GOOGLE_DOMAIN = os.getenv("GOOGLE_DOMAIN", "317atc.co.uk")
 
-# Google Workspace groups that decide roles. The SMS site resolves roles from
-# the same groups (auth.ts), so change both together.
+# Google Workspace groups that decide roles. The only place they're read: the
+# SMS site asks GET /access/me rather than looking them up itself.
 STAFF_GROUP = os.getenv("STAFF_GROUP", f"staff@{GOOGLE_DOMAIN}")
 NOTIFY_GROUP = os.getenv("NOTIFY_GROUP", f"notifications@{GOOGLE_DOMAIN}")
 SNCO_GROUP = os.getenv("SNCO_GROUP", f"snco@{GOOGLE_DOMAIN}")
