@@ -135,7 +135,7 @@ def test_chat_raises_when_every_model_fails(api, reply):
 
 def test_chat_wont_offer_tools_to_a_model_it_cant_call_them_on(api, monkeypatch):
     with pytest.raises(RuntimeError, match="can't call tools here"):
-        chat([], TOOLS, models=["gemini-2.5-flash"])
+        chat([], TOOLS, models=["gemini-3.5-flash-lite"])
     monkeypatch.setattr(llm, "NVIDIA_API_KEY", None)
     with pytest.raises(RuntimeError, match="NVIDIA_API_KEY not configured"):
         chat([], TOOLS, models=[NVIDIA_MODEL])

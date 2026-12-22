@@ -8,8 +8,9 @@ assistant_eval case at ~10-15s an answer. NVIDIA's free tier caps requests per m
 than per day, so a month of texts never runs it dry — bursts just wait. Only one
 NVIDIA model is in the chain: they all share that one key's limit, so a second
 would fail at the same moment as the first. Gemini 3.8 Flash comes next but allows
-only 20 requests/day, then Gemini 2.5 Flash (250/day), with Groq's gpt-oss-120b
-as the final fallback. All are thinking models — keep token budgets high enough
+only 20 requests/day, then Gemini 3.5 Flash Lite (500/day; Google had been
+answering "gemini-2.5-flash" with it), with Groq's gpt-oss-120b (100/day) as the
+final fallback. All are thinking models — keep token budgets high enough
 that reasoning doesn't starve the actual answer.
 
 Shared by every AI feature (parade-night texts, NCO appraisals, JI/AO
@@ -27,7 +28,7 @@ from core.config import GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY
 
 logger = logging.getLogger(__name__)
 
-GEMINI_MODELS = ["gemini-3.8-flash", "gemini-2.5-flash"]
+GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 # NVIDIA and Groq both speak the OpenAI chat-completions API, so one caller does
@@ -61,8 +62,9 @@ PLAIN_ENGLISH = (
 MODEL_LABELS = {
     NVIDIA_MODEL: "Nemotron 3 Ultra",
     "gemini-3.8-flash": "Gemini 3.8 Flash",
-    "gemini-2.5-flash": "Gemini 2.5 Flash",
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
     # No longer in the chain, but stored on rows generated before the switch.
+    "gemini-2.5-flash": "Gemini 2.5 Flash",
     "gemini-3.5-flash": "Gemini 3.5 Flash",
     "z-ai/glm-5.2": "GLM 5.2",
     "z-ai/glm-5.3": "GLM 5.3",

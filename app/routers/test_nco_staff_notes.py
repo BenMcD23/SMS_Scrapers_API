@@ -328,7 +328,7 @@ def test_gemini_takes_over_when_groq_fails(api, team, stt, failure):
     stt.groq = failure
     res = _upload(api)
     assert res.status_code == 200 and res.json()["text"] == "From Gemini"
-    assert res.json()["model_label"] == "Gemini 2.5 Flash"
+    assert res.json()["model_label"] == "Gemini 3.5 Flash Lite"
 
 
 def test_when_every_transcriber_fails_staff_are_told_to_type_it(api, team, stt):

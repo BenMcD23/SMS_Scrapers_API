@@ -24,12 +24,12 @@ logger = logging.getLogger(__name__)
 GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 GROQ_WHISPER_MODEL = "whisper-large-v3-turbo"
 
-GEMINI_AUDIO_MODEL = "gemini-2.5-flash"
+GEMINI_AUDIO_MODEL = "gemini-3.5-flash-lite"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 MODEL_LABELS = {
     GROQ_WHISPER_MODEL: "Whisper (Groq)",
-    GEMINI_AUDIO_MODEL: "Gemini 2.5 Flash",
+    GEMINI_AUDIO_MODEL: "Gemini 3.5 Flash Lite",
 }
 
 # Whisper reads the file extension to pick a decoder, and browsers record in
