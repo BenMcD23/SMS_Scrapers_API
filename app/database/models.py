@@ -71,6 +71,8 @@ class Cadet(Base):
     check_ins         = relationship("CadetCheckIn",         back_populates="cadet", cascade="all, delete-orphan")
     whts              = relationship("CadetWht",             back_populates="cadet", cascade="all, delete-orphan")
     leaving_process   = relationship("CadetLeavingProcess",  back_populates="cadet", uselist=False, cascade="all, delete-orphan")
+    nco_chart_entry   = relationship("NcoChartEntry", back_populates="cadet", uselist=False,
+                                     cascade="all, delete-orphan")
     appointment_application = relationship("AppointmentApplication", back_populates="cadet", uselist=False,
                                            cascade="all, delete-orphan")
     appraisals        = relationship("NcoAppraisal",          back_populates="cadet", cascade="all, delete-orphan")
@@ -458,6 +460,24 @@ class CadetFlight(Base):
     minutes  = Column(Integer,    nullable=True)
 
     cadet = relationship("Cadet", back_populates="flights")
+
+
+class NcoChartEntry(Base):
+    """What the OC set by hand on the NCO organisation chart: a flight to show
+    someone in that isn't the one on their record, and a photo for someone the
+    website has none of. Kept off ``Cadets`` so the scraper never overwrites
+    either, and so nothing else mistakes the chart's flight for the real one.
+    No row means the chart is all automatic for that NCO.
+    """
+    __tablename__ = "Nco_Chart_Entries"
+
+    cadet_id   = Column(BigInteger, ForeignKey("Cadets.cin", ondelete="CASCADE"),
+                        primary_key=True, autoincrement=False)
+    flight     = Column(Text,        nullable=True)   # None follows the cadet's record
+    photo      = Column(LargeBinary, nullable=True)   # webp; None falls back to the website's
+    photo_at   = Column(DateTime,    nullable=True)   # when it was uploaded; versions its URL
+
+    cadet = relationship("Cadet", back_populates="nco_chart_entry")
 
 
 class CadetLeavingProcess(Base):

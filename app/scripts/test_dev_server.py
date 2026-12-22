@@ -38,6 +38,7 @@ from scripts.dev_server import (
     seed_discipline,
     seed_drill,
     seed_inspections,
+    seed_nco_chart,
     seed_nco_notes,
     seed_oc_dashboard,
     seed_parade_reports,
@@ -403,6 +404,7 @@ def _seed_everything(api, db):
     seed_oc_dashboard(api, api.as_("oc"))
     seed_audit(api, staff, db, now=NOW)
     seed_push(db, now=NOW)
+    seed_nco_chart(db, now=NOW)
     seed_assistant(db, now=NOW)
     seed_programme(db, now=NOW)
     seed_programme_builder(api, staff, api.as_("nco"), db, now=NOW)

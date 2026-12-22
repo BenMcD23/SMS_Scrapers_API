@@ -30,3 +30,21 @@ def nco_team(db: Session) -> list[Cadet]:
     roster is a couple of hundred rows, so the read costs nothing."""
     cadets = db.query(Cadet).order_by(Cadet.last_name, Cadet.first_name).all()
     return [cadet for cadet in cadets if is_nco_rank(cadet.rank)]
+
+
+# The organisation chart's ranks, highest first. Unlike the NCO team above it
+# has the cadet warrant officer on it: the chart shows who leads whom, while
+# appraisals and NCO attendance are for the ranks below.
+CHART_RANKS = ["CWO", "FS", "Sgt", "Cpl"]
+_CHART_RANK = {
+    "cadet warrant officer": "CWO", "cwo": "CWO", "cdt wo": "CWO",
+    "flight sergeant": "FS", "fs": "FS", "f/sgt": "FS", "flt sgt": "FS",
+    "sergeant": "Sgt", "sgt": "Sgt",
+    "corporal": "Cpl", "cpl": "Cpl",
+}
+
+
+def chart_rank(rank: str | None) -> str | None:
+    """The short rank an NCO goes on the organisation chart under, or None for
+    anyone who isn't on it."""
+    return _CHART_RANK.get((rank or "").strip().lower())

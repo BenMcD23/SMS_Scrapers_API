@@ -19,6 +19,7 @@ week. It never touches a database that already has cadets in it.
 
 import argparse
 import base64
+import io
 import os
 import random
 import sys
@@ -874,6 +875,36 @@ def seed_audit(client, headers: dict, db, now: datetime | None = None) -> None:
     from core import usage
 
     usage.flush()
+
+
+def seed_nco_chart(db, now: datetime | None = None) -> None:
+    """The OC's changes to the NCO organisation chart: one NCO shown in another
+    flight, and drawn stand-in photos for about two in three, so the page shows
+    both a photo and the initials it falls back to."""
+    from PIL import Image, ImageDraw
+
+    from core.ranks import chart_rank
+    from database.models import Cadet, NcoChartEntry
+
+    now = now or datetime.now()
+    ncos = [c for c in db.query(Cadet).order_by(Cadet.cin) if chart_rank(c.rank)]
+    for i, c in enumerate(ncos):
+        if i % 3 == 2 and i != 2:
+            continue
+        entry = NcoChartEntry(cadet_id=c.cin)
+        if i == 2:  # moved, with no photo of their own
+            entry.flight = "NCO"
+        else:
+            img = Image.new("RGB", (300, 400), (92, 158, 206))
+            draw = ImageDraw.Draw(img)
+            draw.ellipse((95, 90, 205, 225), fill=(224, 186, 160))
+            draw.rectangle((90, 80, 210, 122), fill=(28, 36, 60))
+            draw.ellipse((35, 240, 265, 560), fill=(44, 58, 92))
+            buf = io.BytesIO()
+            img.save(buf, "WEBP", quality=80)
+            entry.photo, entry.photo_at = buf.getvalue(), now - timedelta(days=i)
+        db.add(entry)
+    db.commit()
 
 
 def seed_push(db, now: datetime | None = None) -> None:
@@ -1810,6 +1841,8 @@ def main() -> None:
             seed_audit(client, headers, db)
         with SessionLocal() as db:
             seed_push(db)
+        with SessionLocal() as db:
+            seed_nco_chart(db)
         with SessionLocal() as db:
             seed_assistant(db)
         with SessionLocal() as db:
