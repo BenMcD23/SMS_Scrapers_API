@@ -295,5 +295,5 @@ def test_check_in_needs_a_token(api, roster):
 def test_someone_with_no_cadet_record_is_told_so(api, roster, db, persona):
     code = code_for(api, NAV, 1)
     res = api.post(f"/cadets/me/lessons/{code}", headers=api.as_(persona))
-    assert res.status_code == 404 and "can't find you" in res.json()["detail"]
+    assert res.status_code == 404 and "not registered" in res.json()["detail"]
     assert db.query(CadetTheoryLesson).count() == 0

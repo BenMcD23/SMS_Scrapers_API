@@ -84,7 +84,7 @@ def test_scanning_needs_a_sign_in(api, roster):
 
 def test_someone_with_no_cadet_record_is_told_so(api, db, roster):
     res = scan(api, persona="staff")
-    assert res.status_code == 404 and "can't find you" in res.json()["detail"]
+    assert res.status_code == 404 and "not registered" in res.json()["detail"]
     assert rows(db) == []
 
 

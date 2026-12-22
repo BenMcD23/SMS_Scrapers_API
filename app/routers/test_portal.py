@@ -56,7 +56,7 @@ def test_someone_who_is_not_a_cadet_gets_a_clear_404(api, method, path):
                                                                                               "phone_number": ""},
                                                                                      headers=STAFF)
     assert res.status_code == 404
-    assert "can't find you" in res.json()["detail"]
+    assert "not registered" in res.json()["detail"]
 
 
 # ── me ────────────────────────────────────────────────────────────────────────
