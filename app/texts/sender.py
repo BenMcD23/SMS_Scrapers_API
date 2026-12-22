@@ -1,7 +1,7 @@
 """GOV.UK Notify sending plus the Tue/Thu scheduled send job."""
 
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from notifications_python_client.notifications import NotificationsAPIClient
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from core.config import ALERT_EMAIL, NOTIFY_API_KEY, NOTIFY_SMS_TEMPLATE_ID
 from core.emailer import FOOTER, send_email
 from database.database import SessionLocal
-from database.models import ParadeNightMessage
+from database.models import ParadeNightMessage, ProgrammeNight
 from texts.recipients import list_recipients
 
 logger = logging.getLogger(__name__)
@@ -103,8 +103,20 @@ def _alert_staff(parade_date, detail: str) -> None:
     )
 
 
+def _no_parade_on(db: Session, day: date) -> bool:
+    """True when the programme record covers `day`'s month but has no night on
+    it (Christmas, half term). A month with no nights at all was never
+    imported, so it says nothing either way and doesn't count."""
+    first = day.replace(day=1)
+    after = (first + timedelta(days=32)).replace(day=1)
+    nights = {d for (d,) in db.query(ProgrammeNight.date)
+              .filter(ProgrammeNight.date >= first, ProgrammeNight.date < after)}
+    return bool(nights) and day not in nights
+
+
 def scheduled_send_job() -> None:
-    """Runs Tue/Thu 16:00 London — sends the ready message for tomorrow's parade night."""
+    """Runs Tue/Thu 16:00 London — sends the ready message for tomorrow's parade
+    night. Staff are emailed if it can't go, unless there's no parade tomorrow."""
     target = (datetime.now(LONDON) + timedelta(days=1)).date()
 
     db = SessionLocal()
@@ -115,6 +127,9 @@ def scheduled_send_job() -> None:
             .first()
         )
         if message is None:
+            if _no_parade_on(db, target):
+                logger.info(f"no parade night on {target} in the programme, so no text to send")
+                return
             _alert_staff(datetime(target.year, target.month, target.day),
                          "not sent — no message has been generated for this date")
         elif message.status == "ready":
