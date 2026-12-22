@@ -451,6 +451,8 @@ def _untag(text: str, tags: dict[int, str], names: dict[int, str]) -> str:
     def swap(m: re.Match) -> str:
         return by_number.get(m.group(1) or m.group(2), m.group(0))
 
+    # Models also write tags back to back ("[C1] [C2]"), which would run the names together.
+    text = re.sub(r"(\[C\d+\]) +(?=\[C\d+\])", r"\1, ", text)
     return re.sub(r"\[C(\d+)\]|\bC(\d+)\b", swap, text)
 
 

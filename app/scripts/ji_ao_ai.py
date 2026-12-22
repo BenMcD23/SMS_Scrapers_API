@@ -27,6 +27,7 @@ Event details:
 STYLE:
 - Formal but clear, written for cadets and parents.
 - One to three short paragraphs, no headings, no bullet points.
+- If an event detail above is N/A, do not mention that detail at all.
 - Only use facts present above — never invent activities, times or requirements that aren't given.
 - If the raw notes are empty, write a brief generic paragraph describing the event from the title, dates and location alone.
 - Do not repeat the dress code, cost or arrival/departure times — those are covered elsewhere in the document.
@@ -46,6 +47,7 @@ Event details:
 STYLE:
 - Formal, concise, one paragraph.
 - Briefly state what the activity is and what cadets will be doing, for staff reading the admin order.
+- If an event detail above is N/A, do not mention that detail at all.
 - Only use facts present above — never invent activities, staff or requirements that aren't given.
 - If the raw notes are empty, write a brief generic paragraph describing the event from the title, dates and location alone.
 

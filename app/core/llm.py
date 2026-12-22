@@ -51,8 +51,11 @@ PRIMARY_MODEL = MODEL_PREFERENCE[0]
 # sounds like a member of staff wrote it. The parade-night texts have their own
 # rules and examples instead.
 PLAIN_ENGLISH = (
-    "Write the way a member of staff would: short sentences and everyday words. "
-    "No em dashes, no stock phrases and no filler."
+    "Write the way a member of staff would: short, complete sentences and everyday words, "
+    "in a tone fit to send. Join closely related facts, but keep every sentence under "
+    "25 words. Do not join parts of a sentence with any kind of dash; use a comma, full "
+    "stop or brackets. No stock phrases and no filler. Say only what the input says, "
+    "even if that makes the answer very short."
 )
 
 MODEL_LABELS = {
@@ -184,8 +187,13 @@ def generate(prompt: str, system_prompt: str, *, temperature: float = 0.6,
     last_error: Exception | None = None
     for model in models or MODEL_PREFERENCE:
         try:
-            return _call_model(model, prompt, system_prompt, temperature,
-                               max_tokens, groq_max_tokens), model
+            output = _call_model(model, prompt, system_prompt, temperature,
+                                 max_tokens, groq_max_tokens)
+            # A thinking model can spend its whole budget reasoning and return
+            # nothing with a 200.
+            if not output:
+                raise RuntimeError("empty reply")
+            return output, model
         except Exception as e:
             last_error = e
             logger.error(f"{model} failed, trying next: {e}")
