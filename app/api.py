@@ -51,6 +51,7 @@ from routers import (
     inspections,
     leaving,
     nco_appraisals,
+    nco_chart,
     nco_comments,
     nco_holidays,
     nco_staff_notes,
@@ -261,6 +262,7 @@ app.include_router(discipline.router)
 app.include_router(attendance.router)
 app.include_router(parade_reports.router)
 app.include_router(leaving.router)
+app.include_router(nco_chart.router)
 app.include_router(appointments.router)
 app.include_router(classification_day.router)
 app.include_router(recruits.router)
