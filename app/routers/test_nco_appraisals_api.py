@@ -131,7 +131,7 @@ def test_create_validation(api, ncos):
 def test_an_appraisal_cannot_move_to_another_nco(api, ncos):
     a = _create(api)
     res = api.put(f"/nco-appraisals/{a['id']}", json={"cadet_id": 3}, headers=STAFF)
-    assert res.status_code == 400 and "write a new one" in res.json()["detail"]
+    assert res.status_code == 400 and "Write a new one" in res.json()["detail"]
 
 
 def test_a_demoted_nco_can_still_have_their_appraisal_corrected(api, db, ncos):

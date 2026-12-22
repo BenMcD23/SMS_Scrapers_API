@@ -342,7 +342,7 @@ def test_schedule_unknown_and_needs_credentials_to_enable(api):
     body = {"enabled": True, "days": ["mon"], "hour": 1, "minute": 0}
     assert api.put("/scraper-schedules/nope", json=body, headers=STAFF).status_code == 404
     res = api.put("/scraper-schedules/medical", json=body, headers=STAFF)
-    assert res.status_code == 400 and "Bader credentials" in res.json()["detail"]
+    assert res.status_code == 400 and "Bader login" in res.json()["detail"]
     # Disabling doesn't need them.
     assert api.put("/scraper-schedules/medical", json={**body, "enabled": False}, headers=STAFF).status_code == 200
 

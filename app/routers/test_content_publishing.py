@@ -278,7 +278,7 @@ def test_programme_single_page_reuses_it_for_rooms(api, http, github, monkeypatc
 
 
 @pytest.mark.parametrize("script,pdf,pages,detail", [
-    (httpx.Response(500), PDF, 1, "Apps Script"),
+    (httpx.Response(500), PDF, 1, "reach Google"),
     (httpx.Response(200, json={"error": "No file for month"}), PDF, 1, "No file for month"),
     (None, b"<html>login</html>", 1, "download PDF"),
     (None, PDF, 0, "no pages"),

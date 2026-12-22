@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from core.comment_text import group_spellings, normalise
 from core.db import get_db
-from core.llm import generate
+from core.llm import PLAIN_ENGLISH, generate
 from core.security import require_staff, require_staff_or_snco
 from database.models import Cadet, CadetAbsence, InspectionCommentAlias, InspectionSheet
 
@@ -787,7 +787,7 @@ def sheet_pdf(
 ANALYSIS_SYSTEM_PROMPT = (
     "You are a senior air cadet uniform inspecting officer. You review a cadet's "
     "inspection history and give concise, constructive feedback a staff member "
-    "can act on. British English. Never invent faults that aren't in the data."
+    "can act on. British English. Never invent faults that aren't in the data. " + PLAIN_ENGLISH
 )
 
 ANALYSIS_PROMPT_TEMPLATE = """Analyse this cadet's uniform inspection history and identify TRENDS.
@@ -808,7 +808,7 @@ Write a short report with these sections, using markdown headings:
 One or two sentences on whether they are improving, declining or steady.
 ### Recurring issues
 The uniform areas that keep coming up, with the specific fault. If a fault
-appears across multiple inspections, say so plainly — that's the key insight.
+appears across multiple inspections, say so plainly.
 ### What to focus on next
 2–3 specific, practical actions for this cadet.
 

@@ -248,7 +248,7 @@ def _open_notes_or_error(db: Session, cadet: Cadet, note_ids: list[int]) -> list
     if any(n.appraisal_id is not None for n in notes):
         raise HTTPException(
             status_code=409,
-            detail="Some of those notes have already been used in another appraisal — reload and check",
+            detail="Some of those notes have already been used in another appraisal. Reload and check.",
         )
     return notes
 
@@ -532,7 +532,7 @@ def draft_with_ai(  # sync on purpose — the slow AI call runs in the threadpoo
     if len(points) < 20:
         raise HTTPException(
             status_code=400,
-            detail="Write a few more points first — there isn't enough here to write an appraisal from",
+            detail="Write a few more points first. There isn't enough here to write an appraisal from.",
         )
 
     cadet = _nco_or_400(db, body.cadet_id)
@@ -620,7 +620,7 @@ def update_appraisal(
     if body.cadet_id != appraisal.cadet_id:
         raise HTTPException(
             status_code=400,
-            detail="An appraisal can't be moved to a different NCO — write a new one",
+            detail="An appraisal can't be moved to a different NCO. Write a new one.",
         )
     # Not _nco_or_400: an NCO who has since been demoted (or aged out) still has
     # an appraisal on record, and staff must be able to correct a typo in it.
@@ -695,14 +695,14 @@ def email_appraisal(
     if not to:
         raise HTTPException(
             status_code=400,
-            detail="This NCO has no email address on record — enter one to send to",
+            detail="This NCO has no email address on record. Enter one to send it to.",
         )
 
     pdf = build_appraisal_pdf(appraisal)
     reply_to = (body.reply_to or idinfo.get("email", "")).strip() or None
     send_email(
         to,
-        f"Your NCO appraisal — {appraisal.appraisal_date.strftime('%d/%m/%Y')}",
+        f"Your NCO appraisal, {appraisal.appraisal_date.strftime('%d/%m/%Y')}",
         nco_appraisal_email_html(
             appraisal.nco_name or "there",
             appraisal.appraisal_date.strftime("%d/%m/%Y"),

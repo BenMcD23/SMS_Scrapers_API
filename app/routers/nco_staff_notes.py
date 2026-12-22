@@ -351,7 +351,7 @@ def transcribe_note(  # sync on purpose — the slow call runs in the threadpool
         raise HTTPException(status_code=415, detail="That recording format isn't supported")
     data = audio.file.read(MAX_AUDIO_BYTES + 1)
     if len(data) > MAX_AUDIO_BYTES:
-        raise HTTPException(status_code=413, detail="That recording is too long — keep notes under a few minutes")
+        raise HTTPException(status_code=413, detail="That recording is too long. Keep notes under a few minutes.")
     if not data:
         raise HTTPException(status_code=400, detail="The recording was empty")
 
@@ -365,7 +365,7 @@ def transcribe_note(  # sync on purpose — the slow call runs in the threadpool
             detail="Couldn't turn that recording into text. Try again, or type the note.",
         )
     if not text:
-        raise HTTPException(status_code=422, detail="Didn't catch anything — try again a little closer")
+        raise HTTPException(status_code=422, detail="Didn't catch anything. Try again a little closer.")
     return {"text": text, "model": model, "model_label": speech.MODEL_LABELS.get(model, model)}
 
 

@@ -12,7 +12,7 @@ reference material only — the model must never award a strength or weakness th
 staff notes don't support, which is the one failure mode that would matter here.
 """
 
-from core.llm import MODEL_PREFERENCE, NVIDIA_MODEL, generate
+from core.llm import MODEL_PREFERENCE, NVIDIA_MODEL, PLAIN_ENGLISH, generate
 
 # GLM on NVIDIA's free tier writes the short texts fine, but on this long prompt it
 # reasons past five minutes and times out (tested 2026-09-24) — every draft would
@@ -30,7 +30,7 @@ RANK_SHORT = {
 
 SYSTEM_PROMPT = (
     "You write formal NCO appraisals for a Royal Air Force Air Cadets squadron. "
-    "You write only what the assessing staff member's notes support."
+    "You write only what the assessing staff member's notes support. " + PLAIN_ENGLISH
 )
 
 # The squadron's agreed appraisal vocabulary, grouped as staff use it. Given to

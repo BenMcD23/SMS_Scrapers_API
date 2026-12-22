@@ -90,13 +90,13 @@ def _alert_staff(parade_date, detail: str) -> None:
     date_str = parade_date.strftime("%A %d %B %Y")
     send_email(
         ALERT_EMAIL,
-        f"Parade night text problem — {date_str}",
+        f"Parade night text problem: {date_str}",
         f"""
         <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
           <h2 style="margin:0 0 4px">Parade Night Text Problem</h2>
           <hr style="border:none;border-top:2px solid #c62828;margin:0 0 20px">
           <p>Scheduled text for <strong>{date_str}</strong>: {detail}</p>
-          <p>Check the Texts section in the SMS site — a text can be sent manually with "Send now".</p>
+          <p>Check the Texts section in the SMS site. You can send the text yourself with "Send now".</p>
           {FOOTER}
         </div>
         """,
@@ -116,7 +116,7 @@ def scheduled_send_job() -> None:
         )
         if message is None:
             _alert_staff(datetime(target.year, target.month, target.day),
-                         "not sent — no message has been generated for this date")
+                         "not sent, because no message was written for this date")
         elif message.status == "ready":
             results = send_parade_message(db, message)
             failed = [r for r in results if r["status"] == "failed"]
@@ -125,7 +125,7 @@ def scheduled_send_job() -> None:
                              f"sent, but {len(failed)} of {len(results)} messages failed")
         elif message.status == "draft":
             _alert_staff(message.parade_date,
-                         "not sent — the message exists but was not marked as ready")
+                         "not sent, because the message wasn't marked as ready")
         # already "sent" — nothing to do
     except Exception as e:
         logger.error(f"scheduled parade-night send failed: {e}")

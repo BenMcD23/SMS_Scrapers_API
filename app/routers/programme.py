@@ -49,7 +49,7 @@ async def update_programme(
         script_resp = await client.get(script_url, timeout=60, follow_redirects=True)
 
         if script_resp.status_code != 200:
-            raise HTTPException(status_code=502, detail="Failed to reach Apps Script")
+            raise HTTPException(status_code=502, detail="Couldn't reach Google to update the programme")
 
         data = script_resp.json()
         if "error" in data:
@@ -57,7 +57,7 @@ async def update_programme(
 
         pdf_resp = await client.get(data["downloadUrl"], timeout=30, follow_redirects=True)
         if pdf_resp.status_code != 200 or pdf_resp.content[:4] != b'%PDF':
-            raise HTTPException(status_code=502, detail="Failed to download PDF from Drive")
+            raise HTTPException(status_code=502, detail="Couldn't download PDF from Drive")
 
         pdf_bytes = pdf_resp.content
 
@@ -102,7 +102,7 @@ async def publish_pdf_to_website(pdf_bytes: bytes, month: int, year: int) -> dic
         jsx_api_url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{jsx_path}"
         jsx_get = await client.get(jsx_api_url, headers=github_headers(), params={"ref": GITHUB_BRANCH})
         if jsx_get.status_code != 200:
-            raise HTTPException(status_code=500, detail="Could not fetch Programme.jsx from GitHub")
+            raise HTTPException(status_code=500, detail="Couldn't read the website's programme page from GitHub")
 
         jsx_content = base64.b64decode(jsx_get.json()["content"]).decode("utf-8")
         updated_jsx = re.sub(

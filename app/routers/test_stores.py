@@ -630,7 +630,7 @@ def test_return_with_nowhere_to_put_it_is_a_clear_400(api, db):
     api.delete(f"/stores/stock/{original.id}", headers=STAFF)
     res = _stock_call(api, order, {"action": "return"})
     assert res.status_code == 400
-    assert "no longer exists" in res.json()["detail"]
+    assert "has been deleted" in res.json()["detail"]
 
 
 def test_corrupt_stock_events_are_treated_as_empty(api, db):

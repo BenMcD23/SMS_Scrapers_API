@@ -48,7 +48,7 @@ async def fetch_newsletters_json(client: httpx.AsyncClient) -> list[dict]:
         raise HTTPException(
             status_code=500,
             detail=(
-                f"Could not fetch {NEWSLETTER_JSON_PATH} from {GITHUB_REPO}@{GITHUB_BRANCH} "
+                f"Couldn't fetch {NEWSLETTER_JSON_PATH} from {GITHUB_REPO}@{GITHUB_BRANCH} "
                 f"(GitHub returned {resp.status_code}). Make sure the file is pushed to that branch."
             ),
         )

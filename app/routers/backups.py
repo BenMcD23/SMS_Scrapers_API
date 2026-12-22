@@ -34,7 +34,7 @@ def get_backups(idinfo: dict = Depends(require_owner)):
             "backups": db_backup.list_backups(),
         }
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Could not list backups: {e}")
+        raise HTTPException(status_code=502, detail=f"Couldn't list backups: {e}")
 
 
 @router.post("/run")

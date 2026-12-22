@@ -8,9 +8,11 @@ on-demand button click no longer has to be kept off Gemini's tiny daily quota.
 
 import re
 
-from core.llm import generate
+from core.llm import PLAIN_ENGLISH, generate
 
-SYSTEM_PROMPT = "You write formal joining instructions and admin orders for an Air Cadets squadron."
+SYSTEM_PROMPT = (
+    "You write formal joining instructions and admin orders for an Air Cadets squadron. " + PLAIN_ENGLISH
+)
 
 JI_PROMPT_TEMPLATE = """
 Write the activity description paragraph for a Joining Instruction (JI) document.

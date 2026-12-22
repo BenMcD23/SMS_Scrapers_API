@@ -21,7 +21,7 @@ from pydantic import BaseModel, model_validator
 from sqlalchemy.orm import Session
 
 from core.db import get_db
-from core.llm import generate
+from core.llm import PLAIN_ENGLISH, generate
 from core.security import require_staff
 from database.models import Cadet, InspectionSheet
 from routers.inspections import _flight_order, _parse_date, _split_comments
@@ -348,7 +348,7 @@ AUDIT_SYSTEM_PROMPT = (
     "results for squadron staff. You decide what needs improving most and give "
     "practical actions. British English. Use only the figures you are given and "
     "never invent faults, numbers or cadets. Refer to individual cadets only by "
-    "their tag exactly as written, e.g. [C3]."
+    "their tag exactly as written, e.g. [C3]. " + PLAIN_ENGLISH
 )
 
 AUDIT_PROMPT_TEMPLATE = """Audit the uniform inspection results below and work out what needs improving most.

@@ -98,8 +98,7 @@ def _validate_range(date_from: datetime, date_to: datetime) -> None:
     if (date_to - date_from).days + 1 > MAX_HOLIDAY_DAYS:
         raise HTTPException(
             status_code=400,
-            detail=f"A holiday can't be longer than {MAX_HOLIDAY_DAYS} days — "
-                   "book it in shorter blocks",
+            detail=f"A holiday can't be longer than {MAX_HOLIDAY_DAYS} days. Book it in shorter blocks.",
         )
 
 
@@ -110,8 +109,7 @@ def _require_notice(date_from: datetime, notice_days: int) -> None:
     if date_from < earliest:
         raise HTTPException(
             status_code=400,
-            detail=f"Holidays need at least {notice_days} days' notice — the "
-                   f"earliest you can book from is {earliest:%-d %b %Y}",
+            detail=f"Holidays need at least {notice_days} days' notice. The earliest you can book from is {earliest:%-d %b %Y}",
         )
 
 
@@ -227,7 +225,7 @@ def create_holiday(
     if _is_staff(idinfo):
         raise HTTPException(
             status_code=403,
-            detail="This calendar is for NCO absence — staff leave isn't booked here",
+            detail="This calendar is only for NCOs' time off, not staff leave.",
         )
     user = get_or_create_user(db, idinfo)
 
@@ -247,8 +245,7 @@ def create_holiday(
         raise HTTPException(
             status_code=409,
             detail=f"Those dates run over {len(overlaps)} of your bookings "
-                   f"({', '.join(_span(h) for h in overlaps)}) — remove them and "
-                   "book the whole period in one go",
+                   f"({', '.join(_span(h) for h in overlaps)}). Remove them and book the whole period in one go.",
         )
     if overlaps:
         return _extend(db, overlaps[0], date_from, date_to, reason, user, idinfo)
@@ -285,8 +282,7 @@ def _extend(db: Session, existing: NcoHoliday, date_from: datetime, date_to: dat
     if (merged_from, merged_to) == (existing.date_from, existing.date_to):
         raise HTTPException(
             status_code=409,
-            detail=f"You've already booked {_span(existing)} off — edit that "
-                   "booking if you want to change it",
+            detail=f"You've already booked {_span(existing)} off. Edit that booking if you want to change it.",
         )
 
     existing.date_from = merged_from
@@ -321,7 +317,7 @@ def edit_holiday(
     if holiday.cancelled_at is not None:
         raise HTTPException(
             status_code=409,
-            detail="This holiday is cancelled — book a new one instead",
+            detail="This holiday is cancelled. Book a new one instead.",
         )
 
     date_from = _parse_date(body.date_from, "start")
@@ -337,8 +333,7 @@ def edit_holiday(
     if clash:
         raise HTTPException(
             status_code=409,
-            detail=f"Those dates run over another booking ({_span(clash[0])}) — "
-                   "remove that one first",
+            detail=f"Those dates run over another booking ({_span(clash[0])}). Remove that one first.",
         )
 
     holiday.date_from = date_from

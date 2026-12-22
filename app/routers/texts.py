@@ -91,7 +91,7 @@ async def _load_programme(month: int | None, year: int | None) -> list[dict]:
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Failed to read programme doc: {e}")
+        raise HTTPException(status_code=502, detail=f"Couldn't read programme doc: {e}")
 
 
 def _apply_night(message: ParadeNightMessage, night: dict) -> None:
@@ -674,7 +674,7 @@ async def import_recipients(
     try:
         rows = _parse_recipient_file(file.filename or "", content)
     except Exception:
-        raise HTTPException(status_code=400, detail="Could not read the file — use a .csv or .xlsx export")
+        raise HTTPException(status_code=400, detail="Couldn't read the file. Use a .csv or .xlsx export.")
 
     if not rows:
         raise HTTPException(status_code=400, detail="The file is empty")

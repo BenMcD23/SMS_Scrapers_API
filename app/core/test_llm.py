@@ -139,3 +139,18 @@ def test_chat_wont_offer_tools_to_a_model_it_cant_call_them_on(api, monkeypatch)
     monkeypatch.setattr(llm, "NVIDIA_API_KEY", None)
     with pytest.raises(RuntimeError, match="NVIDIA_API_KEY not configured"):
         chat([], TOOLS, models=[NVIDIA_MODEL])
+
+
+def test_every_prompt_that_writes_prose_asks_for_plain_english():
+    from core import assistant
+    from routers import inspection_audit, inspections
+    from scripts import ji_ao_ai, nco_appraisal_ai
+
+    for prompt in (
+        assistant.SYSTEM_PROMPT,
+        inspection_audit.AUDIT_SYSTEM_PROMPT,
+        inspections.ANALYSIS_SYSTEM_PROMPT,
+        ji_ao_ai.SYSTEM_PROMPT,
+        nco_appraisal_ai.SYSTEM_PROMPT,
+    ):
+        assert llm.PLAIN_ENGLISH in prompt

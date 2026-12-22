@@ -304,7 +304,7 @@ def badge_delete_row(
 ):
     cfg = _get_or_create_badge_config(db)
     if cfg.num_rows <= 1:
-        raise HTTPException(status_code=400, detail="Cannot delete last row")
+        raise HTTPException(status_code=400, detail="Can't delete last row")
     # Out of range (e.g. a stale tab after someone else shrank the grid) must
     # not fall through: the num_rows decrement below would drop a real row.
     if not 0 <= row_index < cfg.num_rows:
@@ -327,7 +327,7 @@ def badge_delete_col(
 ):
     cfg = _get_or_create_badge_config(db)
     if cfg.num_cols <= 1:
-        raise HTTPException(status_code=400, detail="Cannot delete last column")
+        raise HTTPException(status_code=400, detail="Can't delete last column")
     # Out of range (e.g. a stale tab after someone else shrank the grid) must
     # not fall through: the num_cols decrement below would drop a real column.
     if not 0 <= col_index < cfg.num_cols:
@@ -600,7 +600,7 @@ def badge_order_item_stock(
             if not cell:
                 raise HTTPException(
                     status_code=400,
-                    detail="The grid cell that badge came from no longer exists — add it back on the badge grid",
+                    detail="That badge's place on the grid has been deleted. Add it back on the badge grid.",
                 )
             badge_item = BadgeItem(cell_id=cell.id, name=removal.get("badgeName"), quantity=1)
             db.add(badge_item)

@@ -79,6 +79,6 @@ def get_current_cadet(
     if not cadet:
         raise HTTPException(
             status_code=404,
-            detail="You are not registered in the system. Please speak to a member of staff.",
+            detail="We can't find you on the squadron roster. Speak to a member of staff.",
         )
     return cadet

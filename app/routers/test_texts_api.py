@@ -192,8 +192,8 @@ def test_scheduled_send_alerts_when_some_fail(db, session_factory, notify, outbo
     assert "1 of 3 messages failed" in outbox[0]["html"]
 
 
-@pytest.mark.parametrize("status,expect", [(None, "no message has been generated"),
-                                            ("draft", "not marked as ready"), ("sent", None)])
+@pytest.mark.parametrize("status,expect", [(None, "no message was written"),
+                                            ("draft", "wasn't marked as ready"), ("sent", None)])
 def test_scheduled_send_alerts_staff(db, session_factory, notify, outbox, status, expect):
     if status:
         _message(db, day=_tomorrow(), status=status)
@@ -269,7 +269,7 @@ def test_import_csv_tsv_and_xlsx(api, db):
     ("a.csv", b"", "empty"),
     ("a.csv", b"rank,surname\nCpl,Able\n", "'phone number' column"),
     ("a.csv", b"phone number\n\n,\n", "No rows"),
-    ("a.xlsx", b"not a zip", "Could not read"),
+    ("a.xlsx", b"not a zip", "Couldn't read"),
 ])
 def test_import_rejections(api, name, content, detail):
     res = _upload(api, name, content)

@@ -176,4 +176,4 @@ def test_someone_with_no_cadet_record_is_told_so(client):
 
     resp = api.get("/cadets/me/inspections")
     assert resp.status_code == 404
-    assert "not registered" in resp.json()["detail"]
+    assert "can't find you" in resp.json()["detail"]

@@ -345,7 +345,7 @@ def start_scraper(
     user = get_or_create_user(db, idinfo)
 
     if not user.bader_credentials:
-        raise HTTPException(status_code=400, detail="Bader credentials not saved. Please go to Settings first.")
+        raise HTTPException(status_code=400, detail="You haven't saved your Bader login. Add it in Settings first.")
 
     if name not in SCRAPER_FUNCS:
         raise HTTPException(status_code=404, detail="Scraper not found")
@@ -792,7 +792,7 @@ def put_scraper_schedule(
     if body.enabled and not user.bader_credentials:
         raise HTTPException(
             status_code=400,
-            detail="Scheduled runs use your Bader credentials — save them in Settings first.",
+            detail="Scheduled runs use your Bader login. Save it in Settings first.",
         )
 
     sched = db.query(ScraperSchedule).filter(ScraperSchedule.scraper_id == name).first()

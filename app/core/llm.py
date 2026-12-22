@@ -47,6 +47,14 @@ GROQ_MODEL = "openai/gpt-oss-120b"
 MODEL_PREFERENCE = [NVIDIA_MODEL, *GEMINI_MODELS, GROQ_MODEL]
 PRIMARY_MODEL = MODEL_PREFERENCE[0]
 
+# Added to the system prompt of every feature whose output people read, so it
+# sounds like a member of staff wrote it. The parade-night texts have their own
+# rules and examples instead.
+PLAIN_ENGLISH = (
+    "Write the way a member of staff would: short sentences and everyday words. "
+    "No em dashes, no stock phrases and no filler."
+)
+
 MODEL_LABELS = {
     NVIDIA_MODEL: "Nemotron 3 Ultra",
     "gemini-3.8-flash": "Gemini 3.8 Flash",

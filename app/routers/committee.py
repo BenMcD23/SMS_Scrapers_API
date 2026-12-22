@@ -94,7 +94,7 @@ def _clean_items(raw: list[CommitteeRequestItem]) -> list[dict]:
         unit_cost = i.unit_cost if i.unit_cost is not None else i.cost / i.quantity
         cost = i.cost if i.cost is not None else unit_cost * i.quantity
         if unit_cost < 0 or cost < 0:
-            raise HTTPException(status_code=400, detail="Item costs cannot be negative")
+            raise HTTPException(status_code=400, detail="Item costs can't be negative")
         items.append({"description": description, "details": i.details.strip(), "quantity": i.quantity,
                       "unit_cost": round(float(unit_cost), 2), "cost": round(float(cost), 2)})
     if not items:
@@ -224,7 +224,7 @@ def create_request(
             db.rollback()
             cr = None
     if cr is None:
-        raise HTTPException(status_code=500, detail="Could not allocate a request number, please retry")
+        raise HTTPException(status_code=500, detail="Couldn't get a request number. Try again.")
     db.refresh(cr)
 
     if oc_inbox := OC_EMAIL.split(",")[0].strip():

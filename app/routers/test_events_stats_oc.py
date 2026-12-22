@@ -120,7 +120,7 @@ def test_generate_doc_errors(api, event, monkeypatch):
 
     monkeypatch.setattr(events, "generate_ji", broken)
     res = api.post("/generate-doc/1/ji", json={}, headers=STAFF)
-    assert res.status_code == 500 and res.json()["detail"] == "Failed to generate document"
+    assert res.status_code == 500 and res.json()["detail"] == "Couldn't generate document"
 
 
 def test_ai_description(api, event, monkeypatch):
