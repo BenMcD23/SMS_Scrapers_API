@@ -10,7 +10,7 @@ import pytest
 
 import routers.texts as tx
 import texts.sender as sender
-from database.models import Cadet, ParadeNightMessage, SmsRecipient, Staff
+from database.models import Cadet, ParadeNightMessage, ProgrammeNight, SmsRecipient, Staff
 
 STAFF = {"Authorization": "Bearer staff"}
 
@@ -202,6 +202,31 @@ def test_scheduled_send_alerts_staff(db, session_factory, notify, outbox, status
         assert expect in outbox[0]["html"]
     else:
         assert outbox == []
+    assert notify.sent == []
+
+
+@pytest.mark.parametrize("today,nights,alerts", [
+    # The programme stops for Christmas: nothing to send, so nothing to report.
+    (datetime(2026, 12, 22, 16), ["2026-12-16", "2026-12-18"], False),
+    # A real parade night nobody wrote a text for is still a problem.
+    (datetime(2026, 12, 15, 16), ["2026-12-16", "2026-12-18"], True),
+    # December's nights say nothing about a January that hasn't been imported.
+    (datetime(2026, 12, 31, 16), ["2026-12-16", "2026-12-18"], True),
+    # Next month's nights don't stand in for this month's either.
+    (datetime(2026, 12, 22, 16), ["2027-01-01"], True),
+])
+def test_a_missing_text_is_only_reported_when_there_may_be_a_parade(
+        db, session_factory, notify, outbox, monkeypatch, today, nights, alerts):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return today.replace(tzinfo=tz)
+
+    monkeypatch.setattr(sender, "datetime", Clock)
+    db.add_all(ProgrammeNight(date=datetime.fromisoformat(n).date(), imported_at=today) for n in nights)
+    db.commit()
+    sender.scheduled_send_job()
+    assert len(outbox) == (1 if alerts else 0)
     assert notify.sent == []
 
 
