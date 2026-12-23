@@ -8,7 +8,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from scripts.profiles import CADETS, link_index
 from scripts.tables import ensure_all_rows_shown, wait_for_full_draw
-from scripts.waiter import open_tab, safe_click, wait_for_aspx_load, wait_for_preloader
+from scripts.waiter import goto_page, open_tab, safe_click, wait_for_aspx_load, wait_for_preloader
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ def add_qualification_with_attachment(
 
     # 1. Open cadets list and find the cadet by CIN
     log(f"Navigating to cadet list to find CIN {cin_str}...")
-    page.goto(CADETS["url"])
+    goto_page(page, CADETS["url"])
     wait_for_aspx_load(page)
 
     # The whole table has to be in the DOM before the CIN can be found in it, so

@@ -24,7 +24,10 @@ class Page:
         self.html = "".join(_card(c, f"Sub-app {c}") for c in ctls)
         self.missing, self.asked = set(missing), []
 
-    def goto(self, url):
+    def goto(self, url, **_):
+        pass
+
+    def wait_for_load_state(self, state, timeout=None):
         pass
 
     def content(self):

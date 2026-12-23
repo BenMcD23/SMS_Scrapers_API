@@ -1,5 +1,36 @@
+import logging
+
 from playwright.sync_api import Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+logger = logging.getLogger(__name__)
+
+
+# How long Bader gets to answer, then how long the page gets to finish, before
+# it's asked for again. Healthy pages take about a second for both. All the tries
+# together have to stay under the scraper watchdog's idle limit.
+NO_RESPONSE_MS = 30_000
+STALLED_LOAD_MS = 15_000
+STALLED_LOAD_RELOADS = 3
+
+
+def goto_page(page: Page, url: str):
+    """Open ``url``, asking again if the page or one of its files gets stuck.
+
+    Bader now and then never finishes sending a page's logo, stylesheet or
+    script (or, less often, the page itself), and a plain ``goto`` waits on it
+    until the whole run fails. Asking again gets it. The last try keeps the full
+    navigation timeout, so a page that is only slow still loads. Only for plain
+    page loads: a postback can't be safely repeated.
+    """
+    for _ in range(STALLED_LOAD_RELOADS):
+        try:
+            page.goto(url, wait_until="commit", timeout=NO_RESPONSE_MS)
+            page.wait_for_load_state("load", timeout=STALLED_LOAD_MS)
+            return
+        except PlaywrightTimeoutError:
+            logger.warning(f"page load stalled, reloading {url}")
+    page.goto(url)
 
 
 def wait_for_aspx_load(page: Page, timeout: int = 30000):

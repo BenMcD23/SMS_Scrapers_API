@@ -6,7 +6,7 @@ from playwright.sync_api import BrowserContext, Page, sync_playwright
 
 from core.crypto import decrypt_password
 from database.models import User
-from scripts.waiter import safe_click, wait_for_aspx_load, wait_for_preloader
+from scripts.waiter import goto_page, safe_click, wait_for_aspx_load, wait_for_preloader
 
 MIN_FREE_RAM_MB = 500
 
@@ -70,7 +70,7 @@ def login(page: Page, credentials: dict, scraper_messages, scraper_lock):
     with scraper_lock:
         scraper_messages.append(json.dumps({"type": "info", "value": "Attempting login"}))
 
-    page.goto("https://sms.bader.mod.uk/")
+    goto_page(page, "https://sms.bader.mod.uk/")
     wait_for_aspx_load(page)
 
     page.fill("[name='txtUsername']", credentials["role_username"])

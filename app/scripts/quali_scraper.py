@@ -11,7 +11,7 @@ from scripts.contacts_scraper import get_contacts, get_own_contact_methods
 from scripts.profiles import CADETS, collect_profile_links, open_profile
 from scripts.reports import page_through_report
 from scripts.tables import ensure_all_rows_shown, entries_total, read_rows, wait_for_full_draw
-from scripts.waiter import open_tab, wait_for_aspx_load
+from scripts.waiter import goto_page, open_tab, wait_for_aspx_load
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ def get_cadet_names(page: Page):
     every row is rendered anyway. Handing them to the profile loop is what lets
     it skip redrawing the table once per cadet.
     """
-    page.goto(CADETS["url"])
+    goto_page(page, CADETS["url"])
     wait_for_aspx_load(page)
 
     ensure_all_rows_shown(page, "Cadets_length", "Cadets")
