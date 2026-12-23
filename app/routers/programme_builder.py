@@ -31,7 +31,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import Text, cast, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 import database.database as database
 from core import programme as programme_record
@@ -68,6 +68,8 @@ MAX_NIGHTS = 10
 MAX_SLOTS_PER_NIGHT = 30
 MAX_PEOPLE = 40
 HISTORY_SHOWN = 50
+# Every read of a programme walks all its nights' slots: two queries, not one a night.
+WITH_SLOTS = selectinload(ProgrammeDraft.nights).selectinload(ProgrammeDraftNight.slots)
 
 
 # ── bodies ──────────────────────────────────────────────────────────────────
@@ -191,7 +193,7 @@ def _is_staff(idinfo: dict) -> bool:
 
 
 def _draft(db: Session, month: str) -> ProgrammeDraft:
-    draft = db.query(ProgrammeDraft).filter(ProgrammeDraft.month == month).first()
+    draft = db.query(ProgrammeDraft).options(WITH_SLOTS).filter(ProgrammeDraft.month == month).first()
     if not draft:
         raise HTTPException(status_code=404, detail="There's no programme for that month yet")
     return draft
@@ -421,7 +423,8 @@ def _from_record(n: ProgrammeNight, on: date, room_ids: dict[str, int]) -> Progr
 def list_months(db: Session = Depends(get_db), idinfo: dict = Depends(require_staff_or_nco)) -> dict:
     """Every built month, newest first, and which months the record has that
     aren't built yet (to start one from)."""
-    drafts = db.query(ProgrammeDraft).order_by(ProgrammeDraft.month.desc()).all()
+    drafts = (db.query(ProgrammeDraft).options(WITH_SLOTS, selectinload(ProgrammeDraft.comments))
+              .order_by(ProgrammeDraft.month.desc()).all())
     out = []
     for d in drafts:
         roots = [c for c in d.comments if c.parent_id is None]

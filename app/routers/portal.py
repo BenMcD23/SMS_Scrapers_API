@@ -118,7 +118,7 @@ def _replace_pending_items(db: Session, order, wanted: list, key, build):
     collect stamp and the stock history. Recreating it instead would lose the
     record that it's already off the shelf, and the stock count would drift."""
     if order.completed:
-        raise HTTPException(status_code=400, detail="Cannot edit a completed order")
+        raise HTTPException(status_code=400, detail="Can't edit a completed order")
 
     unmatched = [oi for oi in order.order_items if oi.given_at is None]
     for item in wanted:
@@ -153,9 +153,9 @@ def _delete_order(db: Session, order):
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     if order.completed:
-        raise HTTPException(status_code=400, detail="Cannot cancel a completed order")
+        raise HTTPException(status_code=400, detail="Can't cancel a completed order")
     if any(oi.given_at is not None for oi in order.order_items):
-        raise HTTPException(status_code=400, detail="Cannot cancel an order where items have already been given out")
+        raise HTTPException(status_code=400, detail="Can't cancel an order where items have already been given out")
     db.delete(order)
     db.commit()
 

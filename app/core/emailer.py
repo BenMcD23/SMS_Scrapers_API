@@ -24,7 +24,7 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 FOOTER = (
     '<p style="margin:20px 0 0;font-size:12px;color:#999">'
-    "This is an automated notification from 317 SMS, do not reply, this mailbox isn't monitored</p>"
+    "This is an automatic email from 317 SMS. Please don't reply, as nobody reads this mailbox.</p>"
 )
 
 
@@ -230,7 +230,7 @@ def committee_request_submitted_html(reference: str, title: str, total: float,
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
       <h2 style="margin:0 0 4px">New Committee Request</h2>
       <hr style="border:none;border-top:2px solid #1565c0;margin:0 0 20px">
-      <p>A new committee purchase request has been submitted for your review.</p>
+      <p>There's a new purchase request for you to look at.</p>
       <table style="width:100%;border-collapse:collapse">
         <tr><td style="padding:6px 0;color:#555;width:140px">Reference</td><td style="padding:6px 0;font-weight:bold">{reference}</td></tr>
         <tr><td style="padding:6px 0;color:#555">Title</td><td style="padding:6px 0">{title}</td></tr>
@@ -252,7 +252,7 @@ def committee_request_to_committee_html(reference: str, title: str, total: float
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
       <h2 style="margin:0 0 4px">Committee Purchase Request</h2>
       <hr style="border:none;border-top:2px solid #1565c0;margin:0 0 20px">
-      <p>The OC has forwarded the following purchase request for the committee's approval.</p>
+      <p>The OC has sent this purchase request for the committee to approve.</p>
       <table style="width:100%;border-collapse:collapse">
         <tr><td style="padding:6px 0;color:#555;width:140px">Reference</td><td style="padding:6px 0;font-weight:bold">{reference}</td></tr>
         <tr><td style="padding:6px 0;color:#555">Title</td><td style="padding:6px 0">{title}</td></tr>
@@ -273,8 +273,7 @@ def committee_request_decision_html(reference: str, title: str, approved: bool,
     colour = "#2e7d32" if approved else "#c62828"
     heading = "Committee Request Approved" if approved else "Committee Request Rejected"
     if approved:
-        body = ("<p>Your committee request has been approved. You can go ahead and "
-                "purchase the goods, then upload your receipts in 317 SMS and send "
+        body = ("<p>Your committee request has been approved. You can go ahead and buy the items, then upload your receipts in 317 SMS and send "
                 "them off for payment.</p>")
     else:
         reason_html = (f'<p style="margin:12px 0 0"><strong>Reason:</strong> {reason}</p>'
@@ -328,8 +327,7 @@ def committee_request_payment_html(reference: str, title: str, total: float,
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
       <h2 style="margin:0 0 4px">Payment Request</h2>
       <hr style="border:none;border-top:2px solid #1565c0;margin:0 0 20px">
-      <p>{requester_name} has uploaded receipts for an approved committee request
-         and is requesting reimbursement.</p>
+      <p>{requester_name} has uploaded receipts for an approved committee request and would like to be paid back.</p>
       <table style="width:100%;border-collapse:collapse">
         <tr><td style="padding:6px 0;color:#555;width:150px">Reference</td><td style="padding:6px 0;font-weight:bold">{reference}</td></tr>
         <tr><td style="padding:6px 0;color:#555">Title</td><td style="padding:6px 0">{title}</td></tr>
@@ -381,8 +379,7 @@ def session_plan_submitted_html(plan_id: int, session_name: str, session_ic: str
     """To staff when an NCO submits (or resubmits) a session plan for approval."""
     heading = "Session Plan Resubmitted" if resubmission else "Session Plan Submitted"
     lead = (
-        f"{_esc(author_name)} has updated their session plan after the requested "
-        "amendments and sent it back for approval."
+        f"{_esc(author_name)} has made the changes staff asked for and sent their session plan back for approval."
         if resubmission else
         f"{_esc(author_name)} has submitted a session plan for staff approval."
     )
@@ -438,8 +435,7 @@ def session_plan_amendments_html(plan_id: int, session_name: str, session_ic: st
       {_plan_details_table(session_name, session_ic, session_date)}
       {note_html}
       {feedback_html}
-      <p style="font-size:14px;color:#555">Make the changes in 317 SMS and submit it again —
-         staff will be told automatically.</p>
+      <p style="font-size:14px;color:#555">Make the changes in 317 SMS and submit it again. Staff will get an email.</p>
       {_plan_button(plan_id, "Open session plan", "#e65100")}
       {FOOTER}
     </div>
@@ -459,7 +455,7 @@ def session_plan_approved_html(plan_id: int, session_name: str, session_ic: str,
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
       <h2 style="margin:0 0 4px;color:#2e7d32">Session Plan Approved</h2>
       <hr style="border:none;border-top:2px solid #2e7d32;margin:0 0 20px">
-      <p>{_esc(reviewer_name)} has approved your session plan — you're good to run it.</p>
+      <p>{_esc(reviewer_name)} has approved your session plan. You can go ahead and run it.</p>
       {_plan_details_table(session_name, session_ic, session_date)}
       {note_html}
       {_plan_button(plan_id, "View session plan", "#2e7d32")}
@@ -517,10 +513,8 @@ def nco_appraisal_email_html(nco_name: str, appraisal_date: str, next_review: st
       <p>Hi {_esc(nco_name)},</p>
       <p>Your NCO appraisal is attached as a PDF. It was completed on
          {_esc(appraisal_date)} by {_esc(appraised_by)}.</p>
-      <p>Please read it properly &mdash; particularly the targets, which are what
-         we'll look at together at your next review in {_esc(next_review)}.</p>
-      <p>If anything in it doesn't match how you see your own performance, speak to
-         a member of staff. An appraisal is meant to be a conversation, not a verdict.</p>
+      <p>Please read it through, especially the targets. We'll go over them at your next review in {_esc(next_review)}.</p>
+      <p>If you disagree with anything in it, speak to a member of staff.</p>
       <p style="margin-top:20px">317 (Failsworth) Squadron</p>
       {tail}
     </div>

@@ -193,7 +193,7 @@ def request_adjutant_removal(
     if status != START_LEAVING:
         raise HTTPException(
             status_code=409,
-            detail=f"The parents' two weeks' notice isn't up yet — {days_left} day(s) left.",
+            detail=f"The parents' two weeks' notice isn't up yet: {days_left} day(s) left.",
         )
 
     # Checked after the state rules so a misconfigured deploy doesn't mask them,
@@ -210,7 +210,7 @@ def request_adjutant_removal(
     if not _is_lapsed_for(stats):
         raise HTTPException(
             status_code=409,
-            detail="This cadet has been back on parade — cancel the process instead.",
+            detail="This cadet has been back on parade. Cancel the process instead.",
         )
     gap = gap_days(last, current_parade)
     requester = idinfo.get("email") or ""
@@ -218,7 +218,7 @@ def request_adjutant_removal(
 
     send_email(
         to=ADJUTANT_EMAIL,
-        subject=f"317 Squadron — please remove {name} (CIN {cadet.cin})",
+        subject=f"317 Squadron: please remove {name} (CIN {cadet.cin})",
         html_body=leaver_removal_request_email_html(
             name, cadet.cin,
             last.strftime("%d %b %Y") if last else None,

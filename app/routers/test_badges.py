@@ -348,7 +348,7 @@ def test_return_when_the_cell_is_gone_is_a_clear_400(api, db):
     db.query(BadgeGridCell).delete()
     db.commit()
     res = _stock(api, order, {"action": "return"})
-    assert res.status_code == 400 and "no longer exists" in res.json()["detail"]
+    assert res.status_code == 400 and "has been deleted" in res.json()["detail"]
 
 
 def test_stock_errors(api, db):

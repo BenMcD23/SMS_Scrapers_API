@@ -12,7 +12,7 @@ reference material only — the model must never award a strength or weakness th
 staff notes don't support, which is the one failure mode that would matter here.
 """
 
-from core.llm import MODEL_PREFERENCE, NVIDIA_MODEL, generate
+from core.llm import MODEL_PREFERENCE, NVIDIA_MODEL, PLAIN_ENGLISH, generate
 
 # GLM on NVIDIA's free tier writes the short texts fine, but on this long prompt it
 # reasons past five minutes and times out (tested 2026-09-24) — every draft would
@@ -30,7 +30,7 @@ RANK_SHORT = {
 
 SYSTEM_PROMPT = (
     "You write formal NCO appraisals for a Royal Air Force Air Cadets squadron. "
-    "You write only what the assessing staff member's notes support."
+    "You write only what the assessing staff member's notes support. " + PLAIN_ENGLISH
 )
 
 # The squadron's agreed appraisal vocabulary, grouped as staff use it. Given to
@@ -164,7 +164,10 @@ THE ASSESSING STAFF MEMBER'S NOTES — the only facts you may use:
 HARD RULES
 - Every point you make must trace back to the notes above. Never invent an
   incident, qualification, course, camp, role or behaviour that is not in them.
-- If the notes are thin, write less. Short and true beats padded.
+- If the notes are thin, write less. Short and true beats padded. Every count
+  below is an upper limit, not a quota: one strength or one sentence is fine.
+- Don't say how they do something, or what it leads to, unless the notes do
+  ("good with new cadets" does not mean they help them settle in).
 - Do not contradict the notes to be kinder, and do not soften a stated concern
   out of existence — this is a formal record staff and the NCO both read.
 - Refer to them as "{short_name}", the way the worked example says "Cpl Sawczuk",
@@ -179,18 +182,18 @@ HARD RULES
 - British English. No headings, no markdown, no bullet characters.
 
 SECTIONS AND THEIR SHAPE
-1. General Observations — 3 to 5 sentences of flowing prose. Who they are on
+1. General Observations — up to 5 sentences of flowing prose. Who they are on
    squadron overall, what they contribute, and the main thing they need to hear.
-2. Effectiveness in Role — 4 to 6 sentences of flowing prose. How they actually
+2. Effectiveness in Role — up to 6 sentences of flowing prose. How they actually
    perform the NCO job: attendance, reliability, running things, and the "however"
    where performance falls short.
-3. Strengths — 2 to 4 points. Each point is ONE line, formatted exactly as
+3. Strengths — 1 to 4 points. Each point is ONE line, formatted exactly as
    "Label - explanation.", where the label is a two-or-three-word name for the
    strength and the explanation is one or two sentences of evidence.
-4. Weaknesses — 2 to 4 points, same "Label - explanation." format. Say what the
+4. Weaknesses — 1 to 4 points, same "Label - explanation." format. Say what the
    gap is, why it matters to the role, and what good would look like. Be direct
    but never personal or unkind.
-5. Targets — 3 to 5 lines, one objective per line, written as an instruction to
+5. Targets — 1 to 5 lines, one objective per line, written as an instruction to
    them. No numbering (it is added afterwards). Each target must be concrete
    enough to judge as done or not done by the next review.
 

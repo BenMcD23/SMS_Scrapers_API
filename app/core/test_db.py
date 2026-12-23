@@ -39,3 +39,29 @@ def test_a_token_without_names_keeps_the_stored_ones(db):
     get_or_create_user(db, IDINFO)
     user = get_or_create_user(db, {"sub": "g-1", "email": "a@x"})
     assert (user.first_name, user.last_name) == ("Ann", "Lee")
+
+
+def test_a_renamed_workspace_account_updates_the_stored_email(db):
+    # Emails about someone's own plans and appraisals go to this address.
+    get_or_create_user(db, IDINFO)
+    get_or_create_user(db, {**IDINFO, "email": "a.lee@x"})
+    db.expire_all()
+    assert db.query(User).one().email == "a.lee@x"
+
+
+def test_losing_the_race_to_create_a_user_returns_the_winners_row(db, session_factory):
+    # A first visit loads a page that calls the API several times at once.
+    raced = []
+
+    def rival(session, *_):
+        if raced:
+            return
+        raced.append(1)
+        with session_factory() as other:
+            other.add(User(google_id="g-1", email="a@x", first_name="Ann"))
+            other.commit()
+
+    event.listen(db, "before_flush", rival)
+    user = get_or_create_user(db, IDINFO)
+    assert raced and user.google_id == "g-1"
+    assert db.query(User).count() == 1

@@ -127,7 +127,7 @@ def test_gemini_drops_thought_parts(posts, monkeypatch):
     monkeypatch.setattr(llm, "GEMINI_API_KEY", "g")
     queue.append(httpx.Response(200, json={"candidates": [{"content": {"parts": [
         {"text": "thinking...", "thought": True}, {"text": " Answer "}]}}]}))
-    assert llm._call_model("gemini-2.5-flash", "p", "s", 0.5, 100, None) == "Answer"
+    assert llm._call_model("gemini-3.5-flash-lite", "p", "s", 0.5, 100, None) == "Answer"
     assert "key=g" in calls[0][0]
 
 
@@ -140,13 +140,13 @@ def test_gemini_errors(posts, monkeypatch, resp, match):
     monkeypatch.setattr(llm, "GEMINI_API_KEY", "g")
     queue.append(resp)
     with pytest.raises(RuntimeError, match=match):
-        llm._call_model("gemini-2.5-flash", "p", "s", 0.5, 100, None)
+        llm._call_model("gemini-3.5-flash-lite", "p", "s", 0.5, 100, None)
 
 
 def test_gemini_without_a_key(monkeypatch):
     monkeypatch.setattr(llm, "GEMINI_API_KEY", None)
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
-        llm._call_model("gemini-2.5-flash", "p", "s", 0.5, 100, None)
+        llm._call_model("gemini-3.5-flash-lite", "p", "s", 0.5, 100, None)
 
 
 def test_openai_compatible_waits_out_429s(posts, monkeypatch):

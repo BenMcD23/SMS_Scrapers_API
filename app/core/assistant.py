@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy.orm import Session
 
 from core.assistant_tools import TOOLS
-from core.llm import GROQ_MODEL, NVIDIA_MODEL, chat
+from core.llm import GROQ_MODEL, NVIDIA_MODEL, PLAIN_ENGLISH, chat
 
 logger = logging.getLogger(__name__)
 
@@ -132,8 +132,9 @@ when asked. If a tool doesn't return them, personal data is hidden on this scree
 You never have phone numbers, parents' details, addresses, medical or dietary information: if asked, \
 say so and point to the cadet's record on the site.
 - Use cadets' names with their rank and flight; include the CIN when it helps staff find them.
+- Never show staff the tools' field names or raw values (in_stock, needs_sizing, null); say it in words.
 - Lead with the answer. Markdown: paragraphs, "- " lists, ### headings and **bold** only (no tables or \
-links in the Markdown; put tables in the answer's tables). Plain British English, no emoji.
+links in the Markdown; put tables in the answer's tables). British English, no emoji. {PLAIN_ENGLISH}
 - Dates are UK style in text and tables (12 March 2026, or 12 Mar 2026 in a table); tools give them \
 as YYYY-MM-DD. Say "today" relative to the date the tools give.
 """

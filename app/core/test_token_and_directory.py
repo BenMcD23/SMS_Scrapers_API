@@ -85,6 +85,7 @@ def test_role_dependencies(monkeypatch):
     monkeypatch.setattr(security, "verify_token", lambda auth: {"email": auth})
     roles = {"s@x": "staff", "sn@x": "snco", "n@x": "nco"}
     monkeypatch.setattr(security, "get_user_role", lambda email: roles.get(email))
+    monkeypatch.setattr(security, "_groups", lambda unknown=False: {})
     monkeypatch.setattr(security, "OWNER_EMAIL", "Owner@X")
     monkeypatch.setattr(security, "OC_EMAIL", "oc@x")
 

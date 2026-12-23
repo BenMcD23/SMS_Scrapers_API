@@ -327,3 +327,9 @@ def test_post_validates_the_body_too(api, squadron):
 def test_an_empty_database_is_a_404_not_a_crash(api):
     res = api.get("/inspections/audit", headers=STAFF)
     assert res.status_code == 404
+
+
+def test_tags_written_back_to_back_come_back_as_a_list():
+    tags, names = {1: "[C1]", 2: "[C2]"}, {1: "Cdt Zoë Smith", 2: "Cpl O'Neill"}
+    assert audit_mod._untag("2 cadets [C1] [C2] faulted", tags, names) == (
+        "2 cadets Cdt Zoë Smith, Cpl O'Neill faulted")

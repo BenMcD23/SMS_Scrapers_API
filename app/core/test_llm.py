@@ -135,7 +135,34 @@ def test_chat_raises_when_every_model_fails(api, reply):
 
 def test_chat_wont_offer_tools_to_a_model_it_cant_call_them_on(api, monkeypatch):
     with pytest.raises(RuntimeError, match="can't call tools here"):
-        chat([], TOOLS, models=["gemini-2.5-flash"])
+        chat([], TOOLS, models=["gemini-3.5-flash-lite"])
     monkeypatch.setattr(llm, "NVIDIA_API_KEY", None)
     with pytest.raises(RuntimeError, match="NVIDIA_API_KEY not configured"):
         chat([], TOOLS, models=[NVIDIA_MODEL])
+
+
+def test_every_prompt_that_writes_prose_asks_for_plain_english():
+    from core import assistant
+    from routers import inspection_audit, inspections
+    from scripts import ji_ao_ai, nco_appraisal_ai
+
+    for prompt in (
+        assistant.SYSTEM_PROMPT,
+        inspection_audit.AUDIT_SYSTEM_PROMPT,
+        inspections.ANALYSIS_SYSTEM_PROMPT,
+        ji_ao_ai.SYSTEM_PROMPT,
+        nco_appraisal_ai.SYSTEM_PROMPT,
+    ):
+        assert llm.PLAIN_ENGLISH in prompt
+
+
+def test_an_empty_reply_falls_through_to_the_next_model(monkeypatch):
+    # Nemotron can use its whole budget reasoning and answer with nothing.
+    monkeypatch.setattr(llm, "_call_model", lambda model, *a: "" if model == PRIMARY_MODEL else "ok")
+    assert llm.generate("p", "s") == ("ok", MODEL_PREFERENCE[1])
+
+
+def test_empty_replies_from_every_model_are_an_error(monkeypatch):
+    monkeypatch.setattr(llm, "_call_model", lambda *a: "")
+    with pytest.raises(RuntimeError, match="empty reply"):
+        llm.generate("p", "s")

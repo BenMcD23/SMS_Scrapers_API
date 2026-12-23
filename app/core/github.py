@@ -27,7 +27,7 @@ async def fetch_repo_json(client: httpx.AsyncClient, repo: str, branch: str, pat
     if resp.status_code != 200:
         raise HTTPException(
             status_code=500,
-            detail=f"Could not fetch {path} from {repo}@{branch} (GitHub returned {resp.status_code}).",
+            detail=f"Couldn't fetch {path} from {repo}@{branch} (GitHub returned {resp.status_code}).",
         )
     return json.loads(base64.b64decode(resp.json()["content"]).decode("utf-8"))
 
@@ -60,12 +60,12 @@ async def _commit_files(client, repo, branch, message, files, delete_paths):
     # Current branch head and its tree
     ref_resp = await client.get(f"{base}/git/ref/heads/{branch}", headers=headers)
     if ref_resp.status_code != 200:
-        raise HTTPException(status_code=500, detail=f"Could not read {branch} ref: {ref_resp.text}")
+        raise HTTPException(status_code=500, detail=f"Couldn't read {branch} ref: {ref_resp.text}")
     latest_commit_sha = ref_resp.json()["object"]["sha"]
 
     commit_resp = await client.get(f"{base}/git/commits/{latest_commit_sha}", headers=headers)
     if commit_resp.status_code != 200:
-        raise HTTPException(status_code=500, detail=f"Could not read base commit: {commit_resp.text}")
+        raise HTTPException(status_code=500, detail=f"Couldn't read base commit: {commit_resp.text}")
     base_tree_sha = commit_resp.json()["tree"]["sha"]
 
     # Upload each file as a blob and collect tree entries

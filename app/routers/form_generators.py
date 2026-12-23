@@ -80,7 +80,7 @@ async def geocode(client: httpx.AsyncClient, address: str) -> tuple[float, float
     resp.raise_for_status()
     results = resp.json()
     if not results:
-        raise HTTPException(status_code=422, detail=f"Could not geocode address: {address}")
+        raise HTTPException(status_code=422, detail=f"Couldn't find this address on the map: {address}")
     return float(results[0]["lon"]), float(results[0]["lat"])
 
 
@@ -100,7 +100,7 @@ async def calculate_mileage(
         resp.raise_for_status()
         route = resp.json()
     if route.get("code") != "Ok" or not route.get("routes"):
-        raise HTTPException(status_code=422, detail="Could not calculate route between addresses.")
+        raise HTTPException(status_code=422, detail="Couldn't work out the route between those addresses.")
     distance_metres = route["routes"][0]["distance"]
     miles = round(distance_metres / 1609.344, 1)
     return {"miles": miles}

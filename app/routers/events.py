@@ -156,7 +156,7 @@ def generate_ai_description(
         )
     except Exception as e:
         logger.error(f"Error generating AI description: {e}")
-        raise HTTPException(status_code=502, detail="AI generation failed — try again or write it yourself")
+        raise HTTPException(status_code=502, detail="The AI couldn't write it. Try again, or write it yourself.")
     return {"description": description}
 
 
@@ -197,4 +197,4 @@ def generate_doc_endpoint(
         raise
     except Exception as e:
         logger.error(f"Error generating document: {e}")
-        raise HTTPException(status_code=500, detail="Failed to generate document")
+        raise HTTPException(status_code=500, detail="Couldn't generate document")

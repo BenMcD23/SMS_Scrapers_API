@@ -48,7 +48,7 @@ def clean_invite_url(value: str) -> str:
     host = (parsed.hostname or "").lower()
     if host != "whatsapp.com" and not host.endswith(".whatsapp.com"):
         raise ValueError(
-            "That isn't a WhatsApp invite link — it should look like "
+            "That isn't a WhatsApp invite link. It should look like "
             "https://chat.whatsapp.com/..."
         )
     return url

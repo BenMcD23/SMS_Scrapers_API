@@ -26,7 +26,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from core.attendance import ABSENT, AUTHORISED, PRESENT, attendance_state
 from core.llm import generate
@@ -336,6 +336,7 @@ def programme_stats(db: Session, days: int = 365, today: date | None = None) -> 
     today = today or date.today()
     since = today - timedelta(days=days)
     nights = (db.query(ProgrammeNight)
+              .options(selectinload(ProgrammeNight.sessions))
               .filter(ProgrammeNight.date >= since, ProgrammeNight.date <= today)
               .order_by(ProgrammeNight.date).all())
     flight_of = {c.cin: (c.flight or "").strip().upper() for c in db.query(Cadet).all()}
@@ -435,7 +436,8 @@ def cadet_sessions(db: Session, cin: int, days: int = 365, today: date | None = 
               for r in db.query(CadetAttendance).filter(CadetAttendance.cadet_id == cin)}
     totals: dict = defaultdict(lambda: {PRESENT: 0, AUTHORISED: 0, ABSENT: 0})
     rows = []
-    for n in (db.query(ProgrammeNight).filter(ProgrammeNight.date >= since, ProgrammeNight.date <= today)
+    for n in (db.query(ProgrammeNight).options(selectinload(ProgrammeNight.sessions))
+              .filter(ProgrammeNight.date >= since, ProgrammeNight.date <= today)
               .order_by(ProgrammeNight.date)):
         state = states.get(n.date)
         if state is None:

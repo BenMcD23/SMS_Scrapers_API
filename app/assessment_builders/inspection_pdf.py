@@ -220,7 +220,7 @@ def _draw_absence_lists(c, awol: list, absent: list, x: float, y_top: float, wid
     col_w = (width - col_gap) / 2
     columns = [
         (f"AWOL ({len(awol)})  ·  −{len(awol) * 5:g}", FAULT_COLOR, awol),
-        (f"Absent — excused ({len(absent)})", MUTED, absent),
+        (f"Absent, excused ({len(absent)})", MUTED, absent),
     ]
     for ci, (title, color, people) in enumerate(columns):
         cx = x + ci * (col_w + col_gap)

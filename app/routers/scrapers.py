@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from apscheduler.triggers.cron import CronTrigger
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -345,7 +345,7 @@ def start_scraper(
     user = get_or_create_user(db, idinfo)
 
     if not user.bader_credentials:
-        raise HTTPException(status_code=400, detail="Bader credentials not saved. Please go to Settings first.")
+        raise HTTPException(status_code=400, detail="You haven't saved your Bader login. Add it in Settings first.")
 
     if name not in SCRAPER_FUNCS:
         raise HTTPException(status_code=404, detail="Scraper not found")
@@ -415,10 +415,10 @@ def _format_run_logs(messages: list[str]) -> str:
 @router.get("/scraper-stream/{name}")
 async def named_scraper_stream(
     name: str,
-    authorization: str = Header(None),
+    # A dependency, not a call in the body: the check can go to Google, and this
+    # handler runs on the event loop, where that would stall every other request.
+    idinfo: dict = Depends(require_staff),
 ):
-    require_staff(authorization)
-
     if name not in named_scraper_states:
         raise HTTPException(status_code=404, detail="Unknown scraper")
 
@@ -439,6 +439,9 @@ async def named_scraper_stream(
         while True:
             await asyncio.sleep(0.5)
             with state["lock"]:
+                # A new run clears the log. Start again from its first line, or
+                # a page left open shows nothing until it outgrows the last run.
+                last_idx = 0 if last_idx > len(state["messages"]) else last_idx
                 new_msgs = state["messages"][last_idx:]
             for msg in new_msgs:
                 yield f"data: {msg}\n\n"
@@ -454,10 +457,10 @@ async def named_scraper_stream(
 @router.get("/upload-stream/{job_id}")
 async def upload_stream(
     job_id: str,
-    authorization: str = Header(None),
+    # A dependency, not a call in the body: the check can go to Google, and this
+    # handler runs on the event loop, where that would stall every other request.
+    idinfo: dict = Depends(require_staff),
 ):
-    require_staff(authorization)
-
     with upload_jobs_lock:
         state = upload_jobs.get(job_id)
     if not state:
@@ -789,7 +792,7 @@ def put_scraper_schedule(
     if body.enabled and not user.bader_credentials:
         raise HTTPException(
             status_code=400,
-            detail="Scheduled runs use your Bader credentials — save them in Settings first.",
+            detail="Scheduled runs use your Bader login. Save it in Settings first.",
         )
 
     sched = db.query(ScraperSchedule).filter(ScraperSchedule.scraper_id == name).first()

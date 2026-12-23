@@ -8,8 +8,9 @@ assistant_eval case at ~10-15s an answer. NVIDIA's free tier caps requests per m
 than per day, so a month of texts never runs it dry — bursts just wait. Only one
 NVIDIA model is in the chain: they all share that one key's limit, so a second
 would fail at the same moment as the first. Gemini 3.8 Flash comes next but allows
-only 20 requests/day, then Gemini 2.5 Flash (250/day), with Groq's gpt-oss-120b
-as the final fallback. All are thinking models — keep token budgets high enough
+only 20 requests/day, then Gemini 3.5 Flash Lite (500/day; Google had been
+answering "gemini-2.5-flash" with it), with Groq's gpt-oss-120b (100/day) as the
+final fallback. All are thinking models — keep token budgets high enough
 that reasoning doesn't starve the actual answer.
 
 Shared by every AI feature (parade-night texts, NCO appraisals, JI/AO
@@ -27,7 +28,7 @@ from core.config import GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY
 
 logger = logging.getLogger(__name__)
 
-GEMINI_MODELS = ["gemini-3.8-flash", "gemini-2.5-flash"]
+GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 # NVIDIA and Groq both speak the OpenAI chat-completions API, so one caller does
@@ -47,11 +48,23 @@ GROQ_MODEL = "openai/gpt-oss-120b"
 MODEL_PREFERENCE = [NVIDIA_MODEL, *GEMINI_MODELS, GROQ_MODEL]
 PRIMARY_MODEL = MODEL_PREFERENCE[0]
 
+# Added to the system prompt of every feature whose output people read, so it
+# sounds like a member of staff wrote it. The parade-night texts have their own
+# rules and examples instead.
+PLAIN_ENGLISH = (
+    "Write the way a member of staff would: short, complete sentences and everyday words, "
+    "in a tone fit to send. Join closely related facts, but keep every sentence under "
+    "25 words. Do not join parts of a sentence with any kind of dash; use a comma, full "
+    "stop or brackets. No stock phrases and no filler. Say only what the input says, "
+    "even if that makes the answer very short."
+)
+
 MODEL_LABELS = {
     NVIDIA_MODEL: "Nemotron 3 Ultra",
     "gemini-3.8-flash": "Gemini 3.8 Flash",
-    "gemini-2.5-flash": "Gemini 2.5 Flash",
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
     # No longer in the chain, but stored on rows generated before the switch.
+    "gemini-2.5-flash": "Gemini 2.5 Flash",
     "gemini-3.5-flash": "Gemini 3.5 Flash",
     "z-ai/glm-5.2": "GLM 5.2",
     "z-ai/glm-5.3": "GLM 5.3",
@@ -176,8 +189,13 @@ def generate(prompt: str, system_prompt: str, *, temperature: float = 0.6,
     last_error: Exception | None = None
     for model in models or MODEL_PREFERENCE:
         try:
-            return _call_model(model, prompt, system_prompt, temperature,
-                               max_tokens, groq_max_tokens), model
+            output = _call_model(model, prompt, system_prompt, temperature,
+                                 max_tokens, groq_max_tokens)
+            # A thinking model can spend its whole budget reasoning and return
+            # nothing with a 200.
+            if not output:
+                raise RuntimeError("empty reply")
+            return output, model
         except Exception as e:
             last_error = e
             logger.error(f"{model} failed, trying next: {e}")

@@ -128,7 +128,10 @@ def _qual_summary(db: Session, today: datetime, exclude_juniors: bool) -> dict:
 @router.get("/oc/me")
 def oc_me(idinfo: dict = Depends(require_user)):
     """Whether the caller is an OC, so the site can show its OC pages without
-    keeping its own copy of OC_EMAIL. Any signed-in user may ask."""
+    keeping its own copy of OC_EMAIL. Any signed-in user may ask.
+
+    GET /access/me answers this along with the role; this stays for a site
+    deployed before that existed."""
     return {"is_oc": is_oc(idinfo.get("email", ""))}
 
 

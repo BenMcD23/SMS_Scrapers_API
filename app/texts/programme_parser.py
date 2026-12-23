@@ -143,7 +143,7 @@ class _Columns:
         if not (date_cols and len(prob_cols) >= 2 and uniform_cols and (dnco_cols or not needs_dnco)
                 and p1_a and p1_b and p2_a and p2_b):
             raise ValueError(
-                "Could not identify the programme table columns — has the layout changed?"
+                "Couldn't work out the columns in the programme table. Has the layout changed?"
             )
 
         self.date = date_cols[0]

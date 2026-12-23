@@ -502,7 +502,7 @@ def edit_assessment(
     if sheet.uploaded:
         raise HTTPException(
             status_code=409,
-            detail="This assessment is marked complete and cannot be edited. Reopen it first.",
+            detail="This assessment is marked complete, so it can't be edited. Reopen it first.",
         )
 
     # The sheet carries the original assessor's name and signature, so an edit
@@ -688,7 +688,7 @@ def upload_qualifications_to_bader(
     if not user.bader_credentials:
         raise HTTPException(
             status_code=400,
-            detail="Bader credentials not saved. Please go to Settings first.",
+            detail="You haven't saved your Bader login. Add it in Settings first.",
         )
 
     if not data.assessment_ids:

@@ -29,10 +29,10 @@ logger = logging.getLogger(__name__)
 # Options per gap the model chooses from: enough choice, a prompt that stays small.
 OPTIONS_PER_GAP = 6
 HISTORY_NIGHTS = 40
-# Measured on a month of 54 gaps (Nov 2026): Gemini 2.5 Flash answers in under a minute and
+# Measured on a month of 54 gaps (Nov 2026): Gemini 2.5 Flash (now 3.5 Flash Lite) answers in under a minute and
 # Groq in seconds, while Nemotron and Gemini 3.8 timed out after 109 s each. So this
 # caller skips the default leaders rather than keep staff waiting four minutes.
-MODELS = ["gemini-2.5-flash", GROQ_MODEL]
+MODELS = ["gemini-3.5-flash-lite", GROQ_MODEL]
 
 SYSTEM_PROMPT = """You plan parade nights for an RAF Air Cadets squadron.
 Each night has two halves; each flight (C is the probationary flight for new cadets, then A and B)

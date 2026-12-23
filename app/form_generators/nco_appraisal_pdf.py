@@ -100,7 +100,7 @@ def build_appraisal_pdf(appraisal) -> bytes:
         buf, pagesize=A4,
         leftMargin=18 * mm, rightMargin=18 * mm,
         topMargin=16 * mm, bottomMargin=16 * mm,
-        title=f"NCO Appraisal — {ctx['name'] or 'Unnamed'}",
+        title=f"NCO Appraisal: {ctx['name'] or 'Unnamed'}",
     )
 
     styles = getSampleStyleSheet()

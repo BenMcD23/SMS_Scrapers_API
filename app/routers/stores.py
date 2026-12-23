@@ -931,7 +931,7 @@ def stores_order_item_stock(
         if not stock_item:
             raise HTTPException(
                 status_code=400,
-                detail="That stock entry no longer exists — add the item back on the stock page",
+                detail="That stock entry has been deleted. Add the item back on the stock page.",
             )
         stock_item.quantity += 1
         stock_changes.record_uniform(db, stock_item, stock_changes.RETURNED, by, change=1, order_id=order.id,
@@ -1332,7 +1332,7 @@ def logs_forms_delete_entry(
     if not entry:
         raise HTTPException(status_code=404, detail="Entry not found")
     if entry.form.ordered_at is not None:
-        raise HTTPException(status_code=400, detail="Form has been ordered and cannot be edited")
+        raise HTTPException(status_code=400, detail="This form has been ordered, so it can't be edited")
     logger.info("logs form entry delete: %s by %s", entry_id, idinfo.get("email"))
     db.delete(entry)
     db.commit()

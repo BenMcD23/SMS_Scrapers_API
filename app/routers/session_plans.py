@@ -463,7 +463,7 @@ def request_amendments(
     if not note and not feedback:
         raise HTTPException(
             status_code=400,
-            detail="Say what needs changing — add a note or feedback on a section",
+            detail="Say what needs changing: add a note, or comment on a section.",
         )
 
     plan.status = "amendments_requested"
