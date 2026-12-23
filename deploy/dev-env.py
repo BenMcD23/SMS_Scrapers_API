@@ -6,7 +6,6 @@ same files the cluster's ConfigMap is built from). Secrets come from the
 environment's Secret in the cluster, which the Sealed Secrets controller has
 already decrypted. Local settings (database, fake auth, no email) go on top.
 
-    python deploy/dev-env.py              # dev secrets (the default)
     python deploy/dev-env.py --env prod   # prod secrets - real keys, be careful
 
 Needs kubectl access to the cluster; KUBECONFIG defaults to
@@ -63,7 +62,8 @@ def cluster_secrets(namespace: str) -> dict[str, str]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--env", choices=["dev", "prod"], default="dev")
+    # Required, with one choice: pulling real keys onto a laptop is never a default.
+    ap.add_argument("--env", choices=["prod"], required=True)
     args = ap.parse_args()
 
     config = {

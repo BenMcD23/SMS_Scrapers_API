@@ -104,8 +104,6 @@ validation.
 - CI must pass to merge: `pytest` (ruff + pytest) and `docker-build`.
   `pip-audit` doesn't block, but fix a red one. Changes under `.github/`,
   `deploy/` or `ops/` also need @BenMcD23's review (`.github/CODEOWNERS`).
-- Never branch off `development`. It carries the dev overlay's image tag, so a
-  pull request from it points prod at a dev image.
 - Fill in the pull request template: what changed, why, and how you checked it.
 - After opening a pull request, ask whether to deploy a preview of it. Only on
   a yes, label it (`gh pr edit --add-label` fails here on a Projects classic

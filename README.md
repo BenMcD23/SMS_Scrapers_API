@@ -33,7 +33,7 @@ this server, the SMS site and the cadet portal together, with STAFF / SNCO /
 NCO sign-in buttons. SNCO and NCO are cadets with records, so this is also how
 to test the cadet portal.
 
-### Full setup: Postgres and the real dev secrets
+### Full setup: Postgres and real secrets
 
 Set up the Python environment:
 
@@ -44,12 +44,12 @@ pip install -r requirements.txt
 ```
 
 Generate `.env`. There is no template to fill in: config comes from
-`deploy/*/config.env`, and secrets are decrypted from the dev environment in the
-cluster (needs `kubectl` access). Local settings go on top: the local DB, fake
+`deploy/*/config.env`, and secrets are decrypted from prod in the
+cluster (needs `kubectl` access). **These are the real keys.** Local settings go on top: the local DB, fake
 auth, and email off.
 
 ```bash
-python deploy/dev-env.py        # re-run whenever a secret or config.env changes
+python deploy/dev-env.py --env prod   # re-run whenever a secret or config.env changes
 ```
 
 Start PostgreSQL (on `localhost:5432`, reading `POSTGRES_PASSWORD` from `.env`), then run migrations:
@@ -96,23 +96,18 @@ audit should be fixed.
 
 ## Environments
 
-Both run on the k3s homelab cluster, deployed by Argo CD from `deploy/`:
+Prod runs on the k3s homelab cluster (namespace `sms-prod`,
+`https://smsapi.317atc.co.uk`), deployed by Argo CD from `deploy/`.
 
-| | Branch | Namespace | URL |
-|-|--------|-----------|------------------------|
-| **prod** | `main` | `sms-prod` | `https://smsapi.317atc.co.uk` |
-| **dev** | `development` | `sms-dev` | `https://smsapi-dev.317atc.co.uk` |
-
-A push to either branch runs `.github/workflows/deploy.yml`: build the image,
-push it to GHCR with a version tag, and commit that tag into the environment's
-overlay. Argo CD sees the commit and deploys it, running Alembic
-first (`deploy/base/migrate.yaml`). A failed migration stops the deploy with
-the old pod still serving.
+A push to `main` runs `.github/workflows/deploy.yml`: build the image, push it
+to GHCR with a version tag, and commit that tag into the overlay. Argo CD sees
+the commit and deploys it, running Alembic first (`deploy/base/migrate.yaml`).
+A failed migration stops the deploy with the old pod still serving. To try a
+branch before merging, use a preview stack (below).
 
 ```
 deploy/base/            API Deployment, Postgres (CloudNativePG), migration Job, Ingress
 deploy/overlays/prod/   config, SealedSecret, the switchover CronJob
-deploy/overlays/dev/    config, SealedSecret, one DB instance
 deploy/dev-env.py       writes a local .env from the above (see Local dev)
 ```
 
@@ -132,8 +127,7 @@ the homelab repo's ADR 0010.
 
 ### Versions
 
-Images are tagged `v<VERSION>.<commit count>`, for example `v1.0.412`, and dev
-builds get `-dev`. `VERSION` holds the major.minor. Bump it by hand for a
+Images are tagged `v<VERSION>.<commit count>`, for example `v1.0.412`. `VERSION` holds the major.minor. Bump it by hand for a
 release worth naming, and the last number takes care of itself. The deployed
 version is the `newTag` in the overlay, and it also shows in Argo CD.
 
@@ -252,15 +246,9 @@ Drops the whole schema and rebuilds it empty.
 docker exec sms_scrapers_api-db-1 psql -U sms_user -d 317_SMS -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
 PYTHONPATH=app python -c "from database.models import Base; from database.database import engine; Base.metadata.create_all(engine)"
 alembic -c app/database/alembic.ini stamp head
-
-# Deployed dev: drop the schema, then re-sync. The migration Job sees an empty
-# database and does the create_all + stamp itself.
-kubectl -n sms-dev exec deploy/sms-api -- sh -c 'psql "$DATABASE_URL" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"'
-kubectl -n argocd patch application sms-api-dev --type merge -p '{"operation":{"sync":{}}}'
-kubectl -n sms-dev rollout restart deploy/sms-api
 ```
 
-Only ever run this against dev — it is irreversible and takes the whole schema with it.
+Only ever run this locally — it is irreversible and takes the whole schema with it.
 
 ## Dev fake auth
 
@@ -319,8 +307,6 @@ each row pushes the backlog once the calendar is wired up.
 - `pytest` (lint and tests) and `docker-build` must pass before merging.
 - Changes under `.github/`, `deploy/` or `ops/` need a review from
   @BenMcD23 (`.github/CODEOWNERS`). Everything else merges on green CI.
-- Don't branch off `development`. It carries the dev overlay's image tag, and
-  a pull request from it would point prod at a dev image.
 - Every change ships with tests. [`CLAUDE.md`](CLAUDE.md) has the conventions
   and the shared test fixtures.
 

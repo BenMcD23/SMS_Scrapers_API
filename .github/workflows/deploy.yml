@@ -1,72 +1,47 @@
 name: Deploy API
 
-# Builds the image and points the environment's overlay at it. Argo CD does
-# the actual deploy when it sees the commit - nothing here talks to the cluster.
-#   main        -> deploy/overlays/prod
-#   development -> deploy/overlays/dev
+# Builds the image and points deploy/overlays/prod at it. Argo CD does the
+# actual deploy when it sees the commit - nothing here talks to the cluster.
 
 on:
   push:
     branches:
       - main
-      - development
-  # Redeploy the branch you pick, without needing an empty commit.
+  # Redeploy main, without needing an empty commit.
   workflow_dispatch:
-  # Called by sync-main-to-dev, whose own event is a push to *main* — so the
-  # branch to deploy has to be passed in rather than read off github.ref_name,
-  # or syncing dev would deploy prod.
-  workflow_call:
-    inputs:
-      ref:
-        description: Branch to deploy
-        type: string
-        required: true
 
 # Two deploys of one branch would race on the tag-bump push.
 concurrency:
-  group: deploy-${{ inputs.ref || github.ref_name }}
+  group: deploy-main
   cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # main's ruleset only lets PRs in, so the prod tag bump pushes with a deploy
-    # key that bypasses it. Its secret lives in this environment, which only main
-    # can use, so a workflow on any other branch can't read it. Dev deploys get
-    # no environment and push with GITHUB_TOKEN.
-    environment: ${{ (inputs.ref || github.ref_name) == 'main' && 'production' || '' }}
+    # A manual run from another branch must not deploy it to prod.
+    if: github.ref_name == 'main'
+    # main's ruleset only lets PRs in, so the tag bump pushes with a deploy key
+    # that bypasses it. Its secret lives in this environment, which only main can
+    # use, so a workflow on any other branch can't read it.
+    environment: production
     permissions:
       contents: write
       packages: write
 
     steps:
-      - name: Set environment
-        run: |
-          BRANCH="${{ inputs.ref || github.ref_name }}"
-          echo "BRANCH=$BRANCH" >> $GITHUB_ENV
-          if [[ "$BRANCH" == "main" ]]; then
-            echo "ENV=prod" >> $GITHUB_ENV
-          else
-            echo "ENV=dev" >> $GITHUB_ENV
-          fi
-
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.BRANCH }}
+          ref: main
           # Full history, for the commit count in the version.
           fetch-depth: 0
-          # Empty off main, which falls back to GITHUB_TOKEN.
           ssh-key: ${{ secrets.DEPLOY_KEY }}
 
       # v<major.minor from VERSION>.<commits on the branch>, e.g. v1.0.412.
       # The count only goes up, and a rebuild of the same commit gets the same
-      # tag. Dev builds get -dev so the two never share a tag. Bump VERSION by
-      # hand for a new major/minor. Read off the checkout, not github.sha,
-      # which is main's commit when called from sync-main-to-dev.
+      # tag. Bump VERSION by hand for a new major/minor.
       - name: Version
         run: |
           TAG="v$(cat VERSION).$(git rev-list --count HEAD)"
-          [[ "$ENV" == "prod" ]] || TAG="$TAG-dev"
           echo "TAG=$TAG" >> $GITHUB_ENV
           echo "SHA=$(git rev-parse HEAD)" >> $GITHUB_ENV
           echo "Building $TAG ($(git rev-parse --short HEAD))"
@@ -99,10 +74,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          sed -i "s/^\(\s*newTag:\).*/\1 $TAG/" deploy/overlays/$ENV/kustomization.yaml
-          git commit -am "Deploy $ENV $TAG [skip ci]"
+          sed -i "s/^\(\s*newTag:\).*/\1 $TAG/" deploy/overlays/prod/kustomization.yaml
+          git commit -am "Deploy prod $TAG [skip ci]"
           for i in 1 2 3; do
-            git push origin HEAD:$BRANCH && exit 0
-            git pull --rebase origin $BRANCH
+            git push origin HEAD:main && exit 0
+            git pull --rebase origin main
           done
           exit 1
