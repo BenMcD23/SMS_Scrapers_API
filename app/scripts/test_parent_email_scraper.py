@@ -126,8 +126,11 @@ class FakeReport:
         self.at, self.last, self.stall_at, self.urls = 0, pages - 1, stall_at, []
         self.stalled = False
 
-    def goto(self, url):
+    def goto(self, url, **_):
         self.urls.append(url)
+
+    def wait_for_load_state(self, state, timeout=None):
+        pass
 
     def wait_for_function(self, script, arg=None, timeout=None):
         if arg is not None and self.stalled:

@@ -9,7 +9,7 @@ from playwright.sync_api import Page
 from database.database import SessionLocal
 from database.models import Event317, Location
 from scripts.tables import ensure_all_rows_shown
-from scripts.waiter import safe_click, wait_for_aspx_load, wait_for_preloader
+from scripts.waiter import goto_page, safe_click, wait_for_aspx_load, wait_for_preloader
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ def _set_filters(page: Page):
 
 
 def _setup_events_table(page: Page):
-    page.goto(EVENTS_TABLE_URL)
+    goto_page(page, EVENTS_TABLE_URL)
     wait_for_aspx_load(page)
 
     # The evaluate() calls below throw if the control isn't in the DOM yet; wait
@@ -173,7 +173,7 @@ def get_sub_app_attendees(page: Page, event_id, scraper_messages, scraper_lock):
     if not event_id:
         return []
     try:
-        page.goto(f"https://sms.bader.mod.uk/events/details/subapps.aspx?eventId={event_id}")
+        goto_page(page, f"https://sms.bader.mod.uk/events/details/subapps.aspx?eventId={event_id}")
         wait_for_aspx_load(page)
         wait_for_preloader(page)
 
@@ -604,7 +604,7 @@ def get_317_event_info(page: Page, event_links_317, scraper_messages, scraper_lo
             if fields is None:
                 with scraper_lock:
                     scraper_messages.append(f"On 317 event {index+1} out of {num_links} (browser)")
-                page.goto(link)
+                goto_page(page, link)
                 wait_for_preloader(page)
                 wait_for_aspx_load(page)
                 page.wait_for_selector("body", timeout=10000)

@@ -11,7 +11,7 @@ import logging
 from playwright.sync_api import Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from scripts.waiter import safe_click, wait_for_aspx_load, wait_for_preloader
+from scripts.waiter import goto_page, safe_click, wait_for_aspx_load, wait_for_preloader
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ def page_through_report(page: Page, url: str, viewer_id: str, on_page) -> int:
     button's id. Stops on the last page, or if a click doesn't redraw within 30s
     (logged; what was read so far is kept). Raises if the first page never draws.
     """
-    page.goto(url)
+    goto_page(page, url)
     wait_for_preloader(page)
     wait_for_aspx_load(page)
 

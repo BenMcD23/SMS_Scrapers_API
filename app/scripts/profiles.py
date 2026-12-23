@@ -16,7 +16,7 @@ import re
 from playwright.sync_api import Page
 
 from scripts.tables import ensure_all_rows_shown, fire_postback, postback_target
-from scripts.waiter import safe_click, wait_for_aspx_load, wait_for_preloader
+from scripts.waiter import goto_page, safe_click, wait_for_aspx_load, wait_for_preloader
 
 CADETS_URL = "https://sms.bader.mod.uk/cadets/default.aspx"
 STAFF_URL = "https://sms.bader.mod.uk/staff/default.aspx"
@@ -124,7 +124,7 @@ def open_profile(page: Page, index: int, links: dict, kind: dict, expected_rows:
     fallback — callers see the same state they did when this was a redraw and a
     click.
     """
-    page.goto(kind["url"])
+    goto_page(page, kind["url"])
     wait_for_aspx_load(page)
 
     postback = links.get(index)
@@ -133,7 +133,7 @@ def open_profile(page: Page, index: int, links: dict, kind: dict, expected_rows:
             return True
         # Postback didn't land on a profile — start the slow path from a clean
         # list rather than from whatever we ended up on.
-        page.goto(kind["url"])
+        goto_page(page, kind["url"])
         wait_for_aspx_load(page)
 
     ensure_all_rows_shown(

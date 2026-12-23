@@ -3,7 +3,7 @@ from datetime import datetime
 from playwright.sync_api import Page
 
 from scripts.tables import ensure_all_rows_shown, read_rows, wait_for_full_draw
-from scripts.waiter import wait_for_aspx_load, wait_for_preloader
+from scripts.waiter import goto_page, wait_for_aspx_load, wait_for_preloader
 
 ABSENCES_URL = "https://sms.bader.mod.uk/units/common/unitAbsences.aspx"
 
@@ -21,7 +21,7 @@ def get_absences(page: Page):
     The page auto-fills the current date, so it only lists current + future
     absences. Returns [{first_name, last_name, date_from, date_to, reason}].
     """
-    page.goto(ABSENCES_URL)
+    goto_page(page, ABSENCES_URL)
     wait_for_preloader(page)
     wait_for_aspx_load(page)
 

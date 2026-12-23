@@ -11,7 +11,7 @@ from scripts.attendance import get_attendance
 from scripts.profiles import STAFF, collect_profile_links, open_profile
 from scripts.scraper_utils import init_scraper, login, match_email
 from scripts.tables import ensure_all_rows_shown, read_rows, wait_for_full_draw
-from scripts.waiter import wait_for_aspx_load, wait_for_preloader
+from scripts.waiter import goto_page, wait_for_aspx_load, wait_for_preloader
 
 
 def remove_departed_staff(db_session, scraped_cins):
@@ -43,7 +43,7 @@ def get_staff(page: Page):
     The links come off the same drawn table as the names, which is what lets
     add_staff_profile_details skip redrawing it once per person.
     """
-    page.goto(STAFF["url"])
+    goto_page(page, STAFF["url"])
     wait_for_aspx_load(page)
     wait_for_preloader(page)
 
