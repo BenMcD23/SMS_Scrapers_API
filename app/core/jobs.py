@@ -13,16 +13,26 @@ from apscheduler.schedulers.base import BaseScheduler
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import func
 
-from core import parade_report, programme, push
+from core import classification_plan as plan
+from core import parade_report, portal_data, programme, push
 from core import staff_compliance as sc
-from core.config import AUDIT_RETENTION_DAYS, DB_BACKUP_ENABLED, OC_EMAIL, QUALI_EXPIRY_ALERT_EMAIL
-from core.emailer import quali_expiry_email_html, send_email, staff_compliance_email_html
+from core.config import (
+    AUDIT_RETENTION_DAYS,
+    DB_BACKUP_ENABLED,
+    EXAM_RESIT_COOLOFF_DAYS,
+    OC_EMAIL,
+    QUALI_EXPIRY_ALERT_EMAIL,
+)
+from core.emailer import exam_reminder_email_html, quali_expiry_email_html, send_email, staff_compliance_email_html
 from core.qualifications import quali_expiry_cutoff
+from core.theory_lessons import THEORY_LESSON_BY_KEY
+from core.theory_progress import taught_and_passed
 from database.database import SessionLocal
 from database.models import (
     AssessmentSheet,
     AuditEvent,
     Cadet,
+    CadetPortalData,
     CadetQualification,
     StaffComplianceAlert,
     StatsSnapshot,
@@ -37,6 +47,9 @@ logger = logging.getLogger(__name__)
 
 LONDON = "Europe/London"
 COMPLETED_RETENTION = timedelta(days=182)
+# The exam data only moves when staff run the portal sync. Past this age a
+# cadet may well have passed since, so they're left alone rather than nagged.
+EXAM_DATA_MAX_AGE = timedelta(days=8)
 
 
 def cleanup_old_completed_assessments() -> None:
@@ -189,6 +202,42 @@ def staff_compliance_alert() -> None:
         db.close()
 
 
+def exam_reminder() -> None:
+    """Weekly email to each cadet with an exam assigned on the Volunteer Portal
+    that they haven't passed.
+
+    Stateless: it runs every seven days, so a cadet is nudged every seven days
+    until the portal shows a pass. Exams they have passed (or hold the
+    classification for) are left out, and so are resits still in their
+    cooling-off. Cadets whose exam data is older than EXAM_DATA_MAX_AGE are
+    skipped, as are those with no email. Banned cadets are still emailed:
+    banned only bars events.
+    """
+    today, now = date.today(), datetime.now()
+    db = SessionLocal()
+    try:
+        _, portal_passed = taught_and_passed(db)
+        cadets = {c.cin: c for c in db.query(Cadet)}
+        rows = db.query(CadetPortalData.cadet_id, CadetPortalData.data, CadetPortalData.synced_at)
+        for cin, raw, synced_at in rows.filter_by(dataset="exams"):
+            cadet = cadets.get(cin)
+            if not cadet or not cadet.email or synced_at < now - EXAM_DATA_MAX_AGE:
+                continue
+            passed = plan.passed_subjects(cadet.classification, portal_passed[cin])
+            due = [k for k in portal_data.exams_to_remind(raw, today, EXAM_RESIT_COOLOFF_DAYS) if k not in passed]
+            if not due:
+                continue
+            try:
+                send_email(cadet.email, "Reminder: you have an exam to sit",
+                           exam_reminder_email_html(cadet.first_name, [THEORY_LESSON_BY_KEY[k].name for k in due]))
+            except Exception:
+                logger.exception("exam reminder to cadet %s failed", cin)
+    except Exception:
+        logger.exception("exam reminder job failed")
+    finally:
+        db.close()
+
+
 def weekly_stats_snapshot() -> None:
     """Make sure every week has a stats snapshot, scraper run or not.
 
@@ -239,6 +288,8 @@ def register_jobs(scheduler: BaseScheduler) -> None:
     scheduler.add_job(assistant.cleanup_old_chats, "interval", hours=24)
     scheduler.add_job(quali_expiry_alert, CronTrigger(day_of_week="fri", hour=7, minute=0, timezone=LONDON))
     scheduler.add_job(staff_compliance_alert, CronTrigger(day_of_week="fri", hour=7, minute=10, timezone=LONDON))
+    # Friday after school: nudge cadets with an exam assigned and not yet passed.
+    scheduler.add_job(exam_reminder, CronTrigger(day_of_week="fri", hour=16, minute=30, timezone=LONDON))
     # Sunday evening: after any weekend scrape, before the week's trend closes.
     scheduler.add_job(weekly_stats_snapshot, CronTrigger(day_of_week="sun", hour=21, minute=0, timezone=LONDON))
     # Sunday evening, before the week's parade nights.

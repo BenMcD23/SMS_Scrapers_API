@@ -115,6 +115,10 @@ NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
 NOTIFY_API_KEY = os.getenv("NOTIFY_API_KEY")
 NOTIFY_SMS_TEMPLATE_ID = os.getenv("NOTIFY_SMS_TEMPLATE_ID")
 ALERT_EMAIL = os.getenv("ALERT_EMAIL", NOTIFY_GROUP)
+# Weekly exam reminders: days a cadet who failed a classification exam is left
+# alone before being nudged to resit. ponytail: 14 is a guess, set it to the
+# squadron's real rule.
+EXAM_RESIT_COOLOFF_DAYS = int(os.getenv("EXAM_RESIT_COOLOFF_DAYS", "14"))
 QUALI_EXPIRY_ALERT_EMAIL = os.getenv("QUALI_EXPIRY_ALERT_EMAIL", NOTIFY_GROUP)
 BAN_ALERT_EMAIL = os.getenv("BAN_ALERT_EMAIL", NOTIFY_GROUP)
 # Who gets told when an NCO submits a session plan for approval. Any staff
