@@ -36,26 +36,29 @@ DEMO_PEOPLE_FILE="$PWD/../SMS_Scrapers_API/docs/demo-people.example.json" script
 
 ## In the cluster
 
-On top of a normal preview stack running these branches (or `main` once they
-are merged):
+The preview chart in k3s-homelab runs one stack as the demo: the one named by
+`demo.slug` in `previews/stack/values.yaml` (ADR 0010, "The demo").
 
-1. **API**: mount the people file from a Secret and set `DEMO_PEOPLE_FILE` to
-   its path. That is the only switch. The two sites ask the API whether a demo
-   is running, so they need no setting of their own.
-2. **Public address**: previews are on the tailnet, which phones in the room
-   aren't. Publish the site, the portal and the API (some staff pages call it
-   from the browser). With the file set, the public `dev-fake-token` is refused.
-   **Don't publish a stack that has no people file**: it lets anyone in as the
-   owner. Check with
-   `curl -H 'Authorization: Bearer dev-fake-token' https://<api>/access/me`,
-   which must answer 401.
-3. **No real secrets**: leave out the Google, Gmail, Notify, GitHub and AI
-   keys. Those features then say they aren't available, and can't touch
-   anything real.
+1. Label the pull requests `preview`, on all three repos.
+2. Make the Secret `demo-people` in the stack's namespace, with the people file
+   as `people.json` and a random `auth-secret` for the sites' sessions. No pod
+   starts without it, which is what keeps the dev sign-in off the internet.
+   After changing it, restart the API.
+3. On oracle2, publish the three Services with `sudo tailscale funnel --bg`:
+   the SMS site on 443, the portal on 8443, the API on 10000 (some staff pages
+   call it from the browser).
+4. Check that the public dev token is refused, before giving the address out:
+   `curl -H 'Authorization: Bearer dev-fake-token' https://<host>:10000/access/me`
+   must answer 401. **Never publish a stack without a people file**: it lets
+   anyone in as the owner.
 
-To start again from clean data, delete the database file (or restart the pod,
-if it isn't on a volume) or start with `--reset`. Take the stack down
-afterwards, along with the Secret.
+The stack has none of the Google, Gmail, Notify, GitHub and AI keys. Those
+features say they aren't available, and can't touch anything real. Don't add
+them.
+
+To start again from clean data, restart the API's pod (locally, start with
+`--reset`). Afterwards, run `sudo tailscale funnel reset` on oracle2, clear
+`demo.slug` and remove the labels, which deletes the stack and the Secret.
 
 ## What's blocked
 
