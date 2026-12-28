@@ -1765,6 +1765,59 @@ def seed_parade_reports(db, now: datetime | None = None) -> None:
     db.commit()
 
 
+STATS_WEEKS = 52
+
+
+def seed_stats_history(db, now: datetime | None = None) -> bool:
+    """A year of weekly stats snapshots, so the stats page's trends have lines.
+    Worked out from the dates already on the roster (joining, classifications,
+    badges, flights) rather than made up, so the last point agrees with the
+    live numbers. False if there's history already."""
+    from collections import defaultdict
+    from types import SimpleNamespace
+
+    from core.qualifications import qual_names_with_flights
+    from core.theory_lessons import CLASSIFICATION_ORDER
+    from database.models import Cadet, CadetFlight, CadetQualification, StatsSnapshot
+    from routers.stats import add_snapshot, stats_of
+
+    if db.query(StatsSnapshot.id).first():
+        return False
+    now = now or datetime.now()
+    cadets = db.query(Cadet).all()
+    quals, flights = defaultdict(list), defaultdict(list)
+    for q in db.query(CadetQualification).all():
+        quals[q.cadet_id].append(q)
+    for f in db.query(CadetFlight).all():
+        flights[f.cadet_id].append(f)
+
+    def classification_on(c, day):
+        if not c.classification_dates:
+            return c.classification
+        passed = [name for name, when in c.classification_dates.items() if when <= day.isoformat()]
+        return max(passed, key=CLASSIFICATION_ORDER.index, default=None)
+
+    for week in range(STATS_WEEKS, -1, -1):
+        at = now - timedelta(weeks=week)
+        day = at.date()
+        # Copies, as the classification is the one they had then.
+        then = [
+            SimpleNamespace(cin=c.cin, first_name=c.first_name, last_name=c.last_name, flight=c.flight, rank=c.rank,
+                            date_of_birth=c.date_of_birth, joined_on=c.joined_on,
+                            classification=classification_on(c, day))
+            for c in cadets if c.joined_on is None or c.joined_on <= day
+        ]
+        held = {
+            c.cin: qual_names_with_flights(
+                [q.qual_type for q in quals[c.cin] if q.date_achieved is None or q.date_achieved <= at],
+                [f for f in flights[c.cin] if f.date is None or f.date <= day])
+            for c in then
+        }
+        add_snapshot(db, at, stats_of(then, held, day), then, held)
+    db.commit()
+    return True
+
+
 def ensure_demo_people(db, people, now: datetime | None = None) -> int:
     """Put the demo's people on the roster, so the pages that look the signed-in
     person up by email find them, and staff can pick them from lists. Returns
@@ -1929,6 +1982,11 @@ def main() -> None:
         # working here.
         demo.enable(demo_file)
         print(f"demo sign-in on for {len(demo_file.people)} people")
+
+    # After the demo's people, so they're counted in the past as they are now.
+    with SessionLocal() as db:
+        if seed_stats_history(db):
+            print(f"seeded {STATS_WEEKS} weeks of stats history")
 
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
