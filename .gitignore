@@ -5,6 +5,9 @@ __pycache__
 data/
 *.db
 service_account.json
+# Real names for the demo (docs/demo.md). The repo is public.
+demo-people*.json
+!docs/demo-people.example.json
 
 # pytest-cov output
 .coverage

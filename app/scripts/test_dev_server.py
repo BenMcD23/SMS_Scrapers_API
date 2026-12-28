@@ -16,8 +16,10 @@ from database.models import (
     CadetAttendance,
     CadetFlight,
     CadetQualification,
+    CadetSnapshot,
     CadetTheoryProgress,
     Staff,
+    StatsSnapshot,
 )
 from scripts.dev_server import (
     CADET_COUNT,
@@ -48,6 +50,7 @@ from scripts.dev_server import (
     seed_recruits,
     seed_session_bank,
     seed_staff_compliance,
+    seed_stats_history,
     seed_stores,
     seed_stores_history,
     seed_theory_custom,
@@ -373,12 +376,12 @@ UNSEEDED_TABLES = {
     "317_Events", "All_Events", "Attachment_Check_Quals",
     "Bader_Credentials",  # secrets: a preview never scrapes
     "Ban_Notifications", "Cadet_Absences", "Cadet_Events", "Cadet_Leaving_Process",
-    "Cadet_Snapshots", "Committee_Request_Receipts", "Committee_Requests",
+    "Committee_Request_Receipts", "Committee_Requests",
     "Location", "Logs_Form_Entries", "Logs_Forms", "NCO_Appraisal_Reminders",
     "NCO_Comment_Replies", "NCO_Comments", "NCO_Holidays", "Parade_Night_Messages",
     "Removed_Cadets", "Scraper_Runs", "Scraper_Schedules", "Session_Plan_Attachments",
     "Session_Plan_Comments", "Session_Plans", "Sms_Recipients", "Staff_Attendance",
-    "Stats_Snapshots", "Stats_Targets", "Text_Settings", "User_Profiles", "User_Signatures",
+    "Stats_Targets", "Text_Settings", "User_Profiles", "User_Signatures",
 }
 UNSEEDED_COLUMNS = {
     ("Badge_Order_Items", "gained_where_detail"),
@@ -417,6 +420,43 @@ def _seed_everything(api, db):
     seed_drill(api, staff, db, now=NOW)
     seed_staff_compliance(db, now=NOW)
     seed_parade_reports(db, now=NOW)
+    seed_stats_history(db, now=NOW)
+
+
+def test_the_seeded_stats_history_draws_every_badge_line(api, db):
+    # Real time, as the endpoint's look-back window runs from today.
+    seed(db)
+    assert seed_stats_history(db)
+
+    points = api.get("/stats/history?days=365", headers=api.as_("staff")).json()
+    assert len(points) >= 52
+    first, last = points[0]["data"], points[-1]["data"]
+    live = api.get("/stats/current", headers=api.as_("staff")).json()
+    # The line ends on the numbers the cards show, or it looks broken.
+    assert last["badges"] == live["badges"]
+    assert last["by_classification"] == live["by_classification"]
+
+    def holders(data, key):
+        return sum(n for level, n in data["badges"][key].items() if level != "None")
+
+    assert all(holders(first, key) <= holders(last, key) for key in live["badges"])
+    assert sum(holders(first, key) < holders(last, key) for key in live["badges"]) > len(live["badges"]) / 2
+    # Clicking into the past needs the per-cadet rows.
+    on = (datetime.now() - timedelta(days=200)).date()
+    assert api.get(f"/stats/cadets?on={on}", headers=api.as_("staff")).json()["cadets"]
+
+
+def test_stats_history_is_seeded_once_and_copes_with_undated_people(db):
+    # The demo's people have no join or classification dates.
+    db.add(Cadet(cin=1, first_name="Zoë", last_name="Undated", classification="Leading Cadet"))
+    db.commit()
+    assert seed_stats_history(db, now=NOW)
+    rows = db.query(CadetSnapshot).all()
+    assert len(rows) == db.query(StatsSnapshot).count() == 53
+    assert {r.classification for r in rows} == {"Leading Cadet"}
+    # A restart on the same database must not double it.
+    assert not seed_stats_history(db, now=NOW)
+    assert db.query(StatsSnapshot).count() == 53
 
 
 def test_the_seeded_parade_reports_show_every_section_and_both_kinds_of_reader(api, db):

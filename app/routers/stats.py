@@ -79,9 +79,13 @@ def _cohort(cadets: list[Cadet], quals_by_cadet: dict) -> dict:
 
 
 def compute_stats(db: Session) -> dict:
-    cadets = db.query(Cadet).all()
-    today = date_type.today()
+    return stats_of(db.query(Cadet).all(), _quals_by_cadet(db), date_type.today())
 
+
+def stats_of(cadets: list[Cadet], quals_by_cadet: dict, today: date_type) -> dict:
+    """The dashboard's numbers for the given cadets and qualification names, as
+    of `today`. Apart from the database so the preview seed can work out the
+    past with it (scripts/dev_server.py)."""
     flight_counts: dict = {}
     age_counts: dict = {}
     rank_counts: dict = {}
@@ -97,8 +101,6 @@ def compute_stats(db: Session) -> dict:
             dob = c.date_of_birth
             age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
             age_counts[str(age)] = age_counts.get(str(age), 0) + 1
-
-    quals_by_cadet = _quals_by_cadet(db)
 
     cadets_by_flight: dict = defaultdict(list)
     for c in cadets:
@@ -293,10 +295,16 @@ def save_snapshot(db: Session) -> StatsSnapshot:
     """Capture the squadron totals and every cadet as they stand now, in one
     commit. Shared by the cadet-quali scraper, the manual endpoint and the
     weekly job, so all three leave the same history behind."""
-    snapshot = StatsSnapshot(captured_at=datetime.now(), data=compute_stats(db))
+    snapshot = add_snapshot(db, datetime.now(), compute_stats(db), db.query(Cadet).all(), _quals_by_cadet(db))
+    db.commit()
+    return snapshot
+
+
+def add_snapshot(db: Session, at: datetime, data: dict, cadets: list[Cadet], quals: dict) -> StatsSnapshot:
+    """The totals and one row per cadet, dated `at`. Not committed."""
+    snapshot = StatsSnapshot(captured_at=at, data=data)
     db.add(snapshot)
     db.flush()
-    quals = _quals_by_cadet(db)
     db.add_all(
         CadetSnapshot(
             snapshot_id=snapshot.id,
@@ -309,9 +317,8 @@ def save_snapshot(db: Session) -> StatsSnapshot:
             junior=is_junior(c),
             badges=_held_levels(quals.get(c.cin, [])),
         )
-        for c in db.query(Cadet).all()
+        for c in cadets
     )
-    db.commit()
     return snapshot
 
 

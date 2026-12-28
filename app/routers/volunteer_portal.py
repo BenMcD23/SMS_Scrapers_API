@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, f
 from sqlalchemy.orm import Session, selectinload
 
 from core import classification_plan as plan
-from core import portal_data
+from core import demo, portal_data
 from core.db import get_db
 from core.security import require_staff
 from core.theory_lessons import THEORY_LESSON_BY_KEY
@@ -252,6 +252,8 @@ async def vp_sync(
     db: Session = Depends(get_db),
     idinfo: dict = Depends(require_staff),
 ):
+    if demo.enabled():
+        raise HTTPException(status_code=403, detail="Real cadet records can't be synced into the demo")
     # Read by hand, after the staff check, so nobody else's body is ever read
     # and the size cap applies before anything is parsed.
     raw = await _read_capped(request)

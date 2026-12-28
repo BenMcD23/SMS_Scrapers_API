@@ -125,6 +125,9 @@ database. `.github/workflows/preview-image.yml` builds labelled pull requests (a
 main, which a repo without the label runs) for it, and how it works is in
 the homelab repo's ADR 0010.
 
+For a demo session, where a room of people each sign in by name, see
+[docs/demo.md](docs/demo.md).
+
 ### Versions
 
 Images are tagged `v<VERSION>.<commit count>`, for example `v1.0.412`. `VERSION` holds the major.minor. Bump it by hand for a

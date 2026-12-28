@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from core import demo
 from core.crypto import decrypt_password, encrypt_password
 from core.db import get_db, get_or_create_user
 from core.security import require_staff, require_staff_or_nco
@@ -76,6 +77,11 @@ def save_credentials(
     db: Session = Depends(get_db),
     idinfo: dict = Depends(require_staff),
 ):
+    # A real login here would let the scrapers pull real cadets into the demo,
+    # and be stored under dev_server's encryption key, which is public.
+    if demo.enabled():
+        raise HTTPException(status_code=403, detail="Bader logins can't be saved in the demo. Don't type yours in.")
+
     user = get_or_create_user(db, idinfo)
 
     creds = user.bader_credentials
