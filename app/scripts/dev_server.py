@@ -13,6 +13,9 @@ with the site's dev buttons (AUTH_DEV_BYPASS=1): "Staff" is the owner account,
 "SNCO" and "NCO" are cadets on the seeded roster, and the portal's "Cadet" is
 an ordinary cadet (Cdt Kian Ashworth) with no NCO role.
 
+With DEMO_PEOPLE_FILE set it runs a demo instead: the people in that file sign
+in by name with a passcode, and the dev buttons stop working (docs/demo.md).
+
 The seed is deterministic, so a screenshot taken today matches one taken next
 week. It never touches a database that already has cadets in it.
 """
@@ -1762,6 +1765,45 @@ def seed_parade_reports(db, now: datetime | None = None) -> None:
     db.commit()
 
 
+def ensure_demo_people(db, people, now: datetime | None = None) -> int:
+    """Put the demo's people on the roster, so the pages that look the signed-in
+    person up by email find them, and staff can pick them from lists. Returns
+    how many were added; anyone already there is left as they are.
+
+    They get attendance and nothing else. Discipline, appraisals and the like
+    stay on the made-up cadets: these are real names on a shared screen."""
+    from sqlalchemy import func
+
+    from database.models import Cadet, CadetAttendance, Staff, User
+
+    now = now or datetime.now()
+    nights = _parade_nights(now, PARADE_NIGHTS)
+    added = 0
+    for i, person in enumerate(people):
+        if db.query(User).filter(User.email == person.email).count():
+            continue
+        added += 1
+        name = {"first_name": person.first_name, "last_name": person.last_name}
+        # The same row their first sign-in would make (demo.identity's sub).
+        db.add(User(google_id=f"demo-{person.id}", email=person.email, **name))
+        model = Staff if person.role == "staff" else Cadet
+        cin = (db.query(func.max(model.cin)).scalar() or FIRST_CIN) + 1
+        if model is Staff:
+            months = [n.strftime("%Y-%m") for n in nights]
+            db.add(Staff(cin=cin, rank=person.rank, email=person.email,
+                         attendance={m: months.count(m) for m in months}, **name))
+        else:
+            db.add(Cadet(cin=cin, rank=person.rank, email=person.email, flight=FLIGHTS[i % len(FLIGHTS)],
+                         classification="Leading Cadet", date_of_birth=datetime(now.year - 16, 6, 15), **name))
+            # Flushed before its attendance, which points at it.
+            db.flush()
+            db.add_all([CadetAttendance(cadet_id=cin, date=night, register_type="Parade Night",
+                                        status="Present Correctly Dressed", unit=UNIT) for night in nights])
+        db.flush()
+    db.commit()
+    return added
+
+
 def schema_is_stale(engine, base) -> bool:
     """True if a table the models have is missing, or an existing one lacks a
     column. A missing table would be made empty by create_all and never
@@ -1802,6 +1844,12 @@ def main() -> None:
     os.environ.update(DEV_ENV)
     os.environ["DATABASE_URL"] = f"sqlite:///{db_path}"
     sys.path.insert(0, str(ROOT / "app"))
+    demo_file = None
+    if os.environ.get("DEMO_PEOPLE_FILE"):
+        from core import demo
+
+        # Read before anything is seeded, so a mistake in it shows at once.
+        demo_file = demo.load(os.environ["DEMO_PEOPLE_FILE"])
     # Push on with a throwaway key pair, so the settings page shows its toggles.
     # A new pair each run: a device signed up last time just turns it on again.
     if not os.environ.get("VAPID_PRIVATE_KEY"):
@@ -1868,6 +1916,19 @@ def main() -> None:
         with SessionLocal() as db:
             if ensure_dev_cadet(db):
                 print("added the portal's dev cadet, Cdt Kian Ashworth")
+
+    if demo_file:
+        from core import security
+        from routers import demo as demo_router
+
+        with SessionLocal() as db:
+            print(f"demo: {ensure_demo_people(db, demo_file.people)} people added")
+        security.OC_EMAIL = ",".join([security.OC_EMAIL, *(p.email for p in demo_file.people if p.oc)])
+        app.include_router(demo_router.router)
+        # Last: the seeding above signs in with the dev token, which stops
+        # working here.
+        demo.enable(demo_file)
+        print(f"demo sign-in on for {len(demo_file.people)} people")
 
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 

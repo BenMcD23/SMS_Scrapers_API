@@ -1,0 +1,11 @@
+{
+  "passcode": "blue-hangar-317",
+  "people": [
+    { "first_name": "Olive", "last_name": "Example", "rank": "Flt Lt", "role": "staff", "oc": true },
+    { "first_name": "Sam", "last_name": "Sample", "rank": "CI", "role": "staff" },
+    { "first_name": "Wes", "last_name": "Placeholder", "rank": "CWO", "role": "snco" },
+    { "first_name": "Zoë", "last_name": "O'Test", "rank": "Sgt", "role": "snco" },
+    { "first_name": "Nina", "last_name": "Dummy", "rank": "Cpl", "role": "nco" },
+    { "first_name": "Ned", "last_name": "Madeup", "rank": "Cpl", "role": "nco" }
+  ]
+}

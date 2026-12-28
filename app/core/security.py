@@ -25,7 +25,7 @@ from google.oauth2 import id_token, service_account
 from google_auth_httplib2 import AuthorizedHttp
 from googleapiclient.discovery import build as google_build
 
-from core import usage
+from core import demo, usage
 from core.config import (
     GOOGLE_CLIENT_ID,
     GOOGLE_DOMAIN,
@@ -102,6 +102,15 @@ def _dev_fake_email(role: str) -> str:
 
 
 def verify_token(authorization: str) -> dict:
+    # The demo is on a public address, where the dev token below would let
+    # anyone who has read this file past the passcode. So while it runs, the
+    # tokens it gave out are the only way in.
+    if demo.enabled():
+        idinfo = demo.identity((authorization or "").removeprefix("Bearer "))
+        if not idinfo:
+            raise HTTPException(status_code=401, detail="Invalid Token")
+        return idinfo
+
     # ponytail: dev-only fake token for local UI testing, pairs with the
     # frontend's AUTH_DEV_BYPASS. Inert unless DEV_FAKE_AUTH=1 (never in prod).
     # "Bearer dev-fake-token" is staff; ":snco"/":nco"/":cadet" picks that one.
@@ -225,6 +234,8 @@ def _groups(unknown: bool = False) -> dict[str, set[str]] | None:
     and Google is left alone for ROLE_RETRY_S. None means we have never been
     able to look, which is not the same as nobody having a role."""
     global _group_snapshot, _group_retry_at
+    if demo.enabled():
+        return demo.groups()
     snapshot = _group_snapshot
     # Someone not in the snapshot is worth the wait: the fetch may add them.
     if not _group_lock.acquire(blocking=unknown or snapshot is None):

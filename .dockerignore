@@ -12,3 +12,4 @@ ops/
 docker-compose*.yml
 service_account.json
 deploy/
+demo-people*.json
