@@ -44,9 +44,14 @@ The preview chart in k3s-homelab runs one stack as the demo: the one named by
    as `people.json` and a random `auth-secret` for the sites' sessions. No pod
    starts without it, which is what keeps the dev sign-in off the internet.
    After changing it, restart the API.
-3. On oracle2, publish the three Services with `sudo tailscale funnel --bg`:
-   the SMS site on 443, the portal on 8443, the API on 10000 (some staff pages
-   call it from the browser).
+3. On oracle2, publish the SMS site, the portal and the API (some staff pages
+   call it from the browser), through the stack's relay pod:
+
+   ```bash
+   sudo tailscale funnel --bg --https=443 http://127.0.0.1:18011
+   sudo tailscale funnel --bg --https=8443 http://127.0.0.1:18012
+   sudo tailscale funnel --bg --https=10000 http://127.0.0.1:18010
+   ```
 4. Check that the public dev token is refused, before giving the address out:
    `curl -H 'Authorization: Bearer dev-fake-token' https://<host>:10000/access/me`
    must answer 401. **Never publish a stack without a people file**: it lets
