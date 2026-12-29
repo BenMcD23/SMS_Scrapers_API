@@ -28,6 +28,7 @@ from scripts.dev_server import (
     LAPSED_CADETS,
     LAPSED_WEEKS,
     PARADE_NIGHTS,
+    REPORT_NIGHTS,
     _parade_nights,
     ensure_dev_cadet,
     parse_args,
@@ -460,7 +461,7 @@ def test_stats_history_is_seeded_once_and_copes_with_undated_people(db):
 
 
 def test_the_seeded_parade_reports_show_every_section_and_both_kinds_of_reader(api, db):
-    # Four nights, each with someone in all three sections; the dev SNCO is on
+    # Every night has someone in all three sections; the dev SNCO is on
     # the list (sees them) and the dev NCO is not (the page's other state).
     import core.security as security
 
@@ -468,9 +469,9 @@ def test_the_seeded_parade_reports_show_every_section_and_both_kinds_of_reader(a
     # A few seconds later, as in dev_server.main, which takes `now` again.
     seed_parade_reports(db, now=NOW + timedelta(seconds=5))
     reports = api.get("/parade-reports", headers=api.as_("staff")).json()["reports"]
-    assert len(reports) == 4
+    assert len(reports) == REPORT_NIGHTS
     assert all(min(r["counts"].values()) > 0 for r in reports)
-    assert [r["emailedAt"] is None for r in reports] == [True, False, False, False]  # newest first
+    assert [r["emailedAt"] is None for r in reports] == [True] + [False] * (REPORT_NIGHTS - 1)  # newest first
 
     from database.models import ParadeReportRecipient
 

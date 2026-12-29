@@ -1706,8 +1706,11 @@ def seed_staff_compliance(db, now: datetime | None = None) -> None:
     db.commit()
 
 
+REPORT_NIGHTS = 10
+
+
 def seed_parade_reports(db, now: datetime | None = None) -> None:
-    """Parade reports for the last four parade nights, switched on, with the
+    """Parade reports for the last REPORT_NIGHTS parade nights, switched on, with the
     dev SNCO on the list and the dev NCO not, so the reports page shows both a
     listed reader and the "not on the list" state. A few marks on those nights
     become authorised absences first: the main seed only marks present or
@@ -1737,7 +1740,7 @@ def seed_parade_reports(db, now: datetime | None = None) -> None:
     db.add(ParadeReportRecipient(email=owner.email.lower(), added_by=owner.email,
                                  added_at=now - timedelta(days=20)))
 
-    nights = _parade_nights(now, 4)
+    nights = _parade_nights(now, REPORT_NIGHTS)
     for n, night in enumerate(nights):
         day_start = datetime(night.year, night.month, night.day)
         absent = (
@@ -1823,11 +1826,15 @@ def ensure_demo_people(db, people, now: datetime | None = None) -> int:
     person up by email find them, and staff can pick them from lists. Returns
     how many were added; anyone already there is left as they are.
 
+    NCOs and SNCOs go on the parade report list too, or the reports page only
+    tells them they aren't on it. No email goes out: the demo has it off.
+
     They get attendance and nothing else. Discipline, appraisals and the like
     stay on the made-up cadets: these are real names on a shared screen."""
     from sqlalchemy import func
 
-    from database.models import Cadet, CadetAttendance, Staff, User
+    from core import security
+    from database.models import Cadet, CadetAttendance, ParadeReportRecipient, Staff, User
 
     now = now or datetime.now()
     nights = _parade_nights(now, PARADE_NIGHTS)
@@ -1852,6 +1859,7 @@ def ensure_demo_people(db, people, now: datetime | None = None) -> int:
             db.flush()
             db.add_all([CadetAttendance(cadet_id=cin, date=night, register_type="Parade Night",
                                         status="Present Correctly Dressed", unit=UNIT) for night in nights])
+            db.add(ParadeReportRecipient(email=person.email.lower(), added_by=security.OWNER_EMAIL, added_at=now))
         db.flush()
     db.commit()
     return added
@@ -1961,8 +1969,6 @@ def main() -> None:
         with SessionLocal() as db:
             seed_drill(client, headers, db)
             seed_staff_compliance(db)
-        with SessionLocal() as db:
-            seed_parade_reports(db)
         print(f"seeded {db_path}")
     else:
         print(f"using existing {db_path} (--reset to start over)")
@@ -1983,8 +1989,11 @@ def main() -> None:
         demo.enable(demo_file)
         print(f"demo sign-in on for {len(demo_file.people)} people")
 
-    # After the demo's people, so they're counted in the past as they are now.
+    # After the demo's people, so they're on the reports and counted in the past
+    # as they are now.
     with SessionLocal() as db:
+        if fresh:
+            seed_parade_reports(db)
         if seed_stats_history(db):
             print(f"seeded {STATS_WEEKS} weeks of stats history")
 
