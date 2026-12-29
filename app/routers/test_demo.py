@@ -14,10 +14,10 @@ import core.security as security
 from core import demo
 from core.db import get_db
 from core.ratelimit import limiter
-from database.models import Cadet, CadetAttendance, Staff, User
-from routers import access, assessment_drafts, settings, volunteer_portal
+from database.models import Cadet, CadetAttendance, ParadeReportRecipient, Staff, User
+from routers import access, assessment_drafts, parade_reports, settings, volunteer_portal
 from routers import demo as demo_router
-from scripts.dev_server import ensure_demo_people
+from scripts.dev_server import REPORT_NIGHTS, ensure_demo_people, seed, seed_parade_reports
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "docs" / "demo-people.example.json"
 PASSCODE = "blue-hangar-317"
@@ -40,7 +40,7 @@ def client(session_factory):
     """The demo's own app: the real one never has these routes mounted."""
     app = FastAPI()
     app.state.limiter = limiter
-    for r in (demo_router, access, assessment_drafts, settings, volunteer_portal):
+    for r in (demo_router, access, assessment_drafts, parade_reports, settings, volunteer_portal):
         app.include_router(r.router)
 
     def _db():
@@ -164,6 +164,26 @@ def test_signing_in_uses_the_account_the_seed_made(client, db, running):
     ensure_demo_people(db, running.people)
     client.get("/settings/user-profile", headers=sign_in(client, "sam-sample"))
     assert db.query(User).count() == len(running.people)
+
+
+def test_the_demos_ncos_can_read_the_parade_reports_and_are_on_them(client, db, running, outbox):
+    # The order dev_server.main runs them in: people first, so they're counted.
+    seed(db)
+    ensure_demo_people(db, running.people)
+    seed_parade_reports(db)
+    ncos = [p for p in running.people if p.role != "staff"]
+    assert {p.role for p in ncos} == {"nco", "snco"}
+    for person in ncos:
+        headers = sign_in(client, person.id)
+        body = client.get("/parade-reports", headers=headers).json()
+        assert body["onList"] and not body["canManage"] and len(body["reports"]) == REPORT_NIGHTS
+        for report in body["reports"]:
+            cadets = client.get(f"/parade-reports/{report['date']}", headers=headers).json()["cadets"]
+            assert f"{person.first_name} {person.last_name}" in {c["name"] for c in cadets}
+    # Staff read the reports without being on the list.
+    listed = {r.email for r in db.query(ParadeReportRecipient)}
+    assert not listed & {p.email for p in running.people if p.role == "staff"}
+    assert not outbox
 
 
 # ── The file ──────────────────────────────────────────────────────────────────
